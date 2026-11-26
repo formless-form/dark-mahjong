@@ -245,7 +245,8 @@ object TileKits {
 
     /**
      * Figured olive wood, mock-up 4 three shades darker (Gareth, 2026-11-13), with Charcoal's
-     * pictures and bar.
+     * pictures and bar. Polished: a lit glaze under the pictures, the fire's sheen on it (Gareth's
+     * pick, 2026-11-26: TileSurfacePreview A, over rippled figure bands rolling in the firelight).
      */
     val WOOD = CHARCOAL.copy(
         name = "Olivewood",
@@ -260,7 +261,7 @@ object TileKits {
         woodFigure = 0.6f,
         toneVariation = 0.8f,
         wear = 0.5f,
-        glaze = null,
+        glaze = GlazeLook(base = 0.2f, broad = 0.8f, fireSheen = 0.6f, underArt = true),
     )
 
     /**

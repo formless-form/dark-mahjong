@@ -123,6 +123,11 @@ class TileSurfacePreview {
     @Test fun jadeOld() = compare(jadeMottled, "jade", lit = false)
     @Test fun jadeA() = compare(TileKits.JADE, "jade", lit = true, mode = "a")
 
+    // Olivewood: as it shipped up to 1.4.21, and TileKits.WOOD with its polished glaze (Gareth's
+    // pick, 2026-11-26, over rippled figure bands)
+    @Test fun woodOld() = compare(TileKits.WOOD.copy(glaze = null), "wood", lit = false)
+    @Test fun woodA() = compare(TileKits.WOOD, "wood", lit = true, mode = "a")
+
     // Eight large faces each, current and refined, to set beside the photo
     @Test fun jadeFaces() {
         TileWear.prepareNow()
