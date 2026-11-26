@@ -223,7 +223,7 @@ object TileKits {
      * The stone is worked out point by point (JadeStone), matched to Gareth's photo of polished
      * jade; his picks, 2026-11-26 (TileSurfacePreview): its texture zoomed in so a tile is a small
      * piece of stone, a little darker than the photo, twice Ivory's still shine, light wear, and
-     * soft gold pictures. Before: a mottle of soft clouds (his pick, 2026-11-14, JadePreview 9).
+     * soft gold pictures, brightened to stand out. Before: a mottle of soft clouds (his pick, 2026-11-14, JadePreview 9).
      */
     val JADE = CHARCOAL.copy(
         name = "Jade",
@@ -232,7 +232,9 @@ object TileKits {
         side = Color(0xFF1C4A2E),
         backing = Color(0xFF12301E),
         bevelHighlight = Color(0xFF9CC9B0),
-        art = Color(0xFFEDD8A0),
+        art = Color(0xFFFDEDBF),
+        // A firmer dark outline, so the pictures stand clear of the busy stone
+        edge = 1.5f,
         terrazzo = 0f,
         wear = 0.15f,
         bevel = 0.8f,
