@@ -79,6 +79,10 @@ fun GameScreen(
     hints: Int? = null,
     // A change starts the board afresh, zoomed out
     deal: Int = 0,
+    // A fresh deal: its tiles fall onto the board, clacking
+    dealDrop: Boolean = false,
+    onDealClack: (com.vortessence.mahjong.ui.components.DealClack) -> Unit = {},
+    onDealDone: () -> Unit = {},
     // The win card offers another of the same difficulty
     quickGame: Boolean = false,
     onAnotherQuickGame: () -> Unit = {},
@@ -184,6 +188,9 @@ fun GameScreen(
                 MahjongBoard(
                     gameState = gameState,
                     deal = deal,
+                    dealDrop = dealDrop,
+                    onDealClack = onDealClack,
+                    onDealDone = onDealDone,
                     settings = settings,
                     highlightedTileIds = tutorialHighlights,
                     onZoomedInChange = { boardZoomedIn = it },
@@ -227,6 +234,9 @@ fun GameScreen(
             MahjongBoard(
                 gameState = gameState,
                 deal = deal,
+                dealDrop = dealDrop,
+                onDealClack = onDealClack,
+                onDealDone = onDealDone,
                 settings = settings,
                 highlightedTileIds = tutorialHighlights,
                 highlightZoomOut = tutorialStep?.highlightZoomOut == true,

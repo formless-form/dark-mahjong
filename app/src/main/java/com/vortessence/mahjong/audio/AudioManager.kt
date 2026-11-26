@@ -298,6 +298,14 @@ class AudioManager(private val context: Context) {
         vibrate { HapticPatterns.match(it, matchStreak) }
     }
 
+    /** A tile of the deal landing: a tap at [volume] of its loudness and [rate] (pitch). No haptics. */
+    fun playDealClack(volume: Float, rate: Float) {
+        val settings = currentSettings ?: return
+        if (settings.soundEnabled) {
+            playRandomSound(pickSounds, loudness(settings.soundVolume) * volume, rate = rate.coerceIn(0.5f, 2f))
+        }
+    }
+
     fun playTileBlocked() {
         val settings = currentSettings ?: return
         if (settings.soundEnabled) {

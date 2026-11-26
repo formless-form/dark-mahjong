@@ -20,6 +20,7 @@ import com.vortessence.mahjong.data.model.LevelRecord
 import com.vortessence.mahjong.data.model.PerfCheck
 import com.vortessence.mahjong.data.model.PerfCheckState
 import com.vortessence.mahjong.perf.FrameVerdict
+import com.vortessence.mahjong.ui.components.DealClack
 import com.vortessence.mahjong.data.model.Progress
 import com.vortessence.mahjong.data.model.SavedGameState
 import com.vortessence.mahjong.data.model.TableSurface
@@ -138,8 +139,14 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
     private val _deal = MutableStateFlow(0)
     val deal: StateFlow<Int> = _deal.asStateFlow()
 
-    private fun newDeal() {
+    /** This deal's tiles fall onto the board: a fresh deal, not one carried on. */
+    private val _dealDrop = MutableStateFlow(false)
+    val dealDrop: StateFlow<Boolean> = _dealDrop.asStateFlow()
+
+    private fun newDeal(drop: Boolean = false) {
         stopFinishing()
+        // Before the deal, so the board sees both at once
+        _dealDrop.value = drop
         _deal.value++
         _boardFresh.value = true
     }
@@ -357,14 +364,14 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
         val current = _gameState.value
         val saved = _savedGame.value
         // [state] null carries on with the one there
-        fun open(state: GameState?) {
+        fun open(state: GameState?, fresh: Boolean = false) {
             _gameOrigin.value = Screen.TodaysPuzzle
             if (state != null) {
                 _gameState.value = state
                 _winMessage.value = null
                 _firstRibbon.value = false
                 _tutorialStepIndex.value = null
-                newDeal()
+                newDeal(drop = fresh)
             }
             // Its win card offers no "Another?"
             _quickGame.value = false
@@ -376,7 +383,7 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
         when {
             current != null && _puzzleDay.value == today && !current.isWon && current.remainingTilesCount > 0 -> open(null)
             saved != null && saved.puzzleDay == today && saved.tiles.any { !it.isRemoved } -> open(saved.toGameState())
-            else -> dealThen({ TodaysPuzzle.dealOn(today) }) { open(it) }
+            else -> dealThen({ TodaysPuzzle.dealOn(today) }) { open(it, fresh = true) }
         }
     }
 
@@ -437,7 +444,8 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
         dealThen({ MahjongGameEngine.startNewGame(constellation, Random(7)) }) { state ->
             _currentLevelIndex.value = null
             _gameOrigin.value = Screen.MainMenu
-            beginGame(state)
+            // Opens settled, for measuring
+            beginGame(state, drop = false)
             _currentScreen.value = Screen.Game
             // A pair every two seconds, so match animations time alike
             if (autoplay) perfAutoplay = viewModelScope.launch {
@@ -478,14 +486,15 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
         if (job.isActive) dealJob = job
     }
 
-    private fun beginGame(state: GameState) {
+    // [drop]: its tiles fall onto the board (not in the tutorial, whose first card points at tiles)
+    private fun beginGame(state: GameState, drop: Boolean = true) {
         _puzzleDay.value = null
         _quickGame.value = false
         _winMessage.value = null
         _firstRibbon.value = false
         _gameState.value = state
         _tutorialStepIndex.value = if (TutorialScript.isTutorial(state)) 0 else null
-        newDeal()
+        newDeal(drop = drop && !TutorialScript.isTutorial(state))
         saveCurrentGame()
     }
 
@@ -631,6 +640,15 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
         audioManager.playTileMatch()
     }
 
+    fun playDealClack(clack: DealClack) {
+        audioManager.playDealClack(clack.volume, clack.rate)
+    }
+
+    /** The deal has dropped in: carried on later, it is simply there. */
+    fun dealDropped() {
+        _dealDrop.value = false
+    }
+
     /** Not for a board fading out behind the menu. */
     fun playWin() {
         if (_currentScreen.value == Screen.Game) audioManager.playWin()
@@ -726,7 +744,7 @@ class MahjongViewModel(application: Application) : AndroidViewModel(application)
         val state = MahjongGameEngine.replay(current)
         _gameState.value = state
         _tutorialStepIndex.value = if (TutorialScript.isTutorial(state)) 0 else null
-        newDeal()
+        newDeal(drop = !TutorialScript.isTutorial(state))
         saveCurrentGame()
     }
 

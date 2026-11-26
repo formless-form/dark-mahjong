@@ -138,6 +138,11 @@ fun MahjongBoard(
     bottomOverlap: Dp = 0.dp,
     // A new deal (restart or replay) resets the board, zoom and animations
     deal: Int = 0,
+    // This deal's tiles fall onto the board (fresh deals, not ones carried on), clacking as they land
+    dealDrop: Boolean = false,
+    onDealClack: (DealClack) -> Unit = {},
+    // Down (or not to be shown), so coming back to this deal doesn't drop it again
+    onDealDone: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val paddingPx = with(density) { 16.dp.toPx() }
@@ -186,6 +191,9 @@ fun MahjongBoard(
                     density = density,
                     blockedFlashId = blockedFlashId,
                     bottomOverlap = bottomOverlap,
+                    dealDrop = dealDrop,
+                    onDealClack = onDealClack,
+                    onDealDone = onDealDone,
                 )
             }
         }
@@ -207,6 +215,9 @@ private fun BoardContent(
     density: Density,
     blockedFlashId: Int?,
     bottomOverlap: Dp,
+    dealDrop: Boolean,
+    onDealClack: (DealClack) -> Unit,
+    onDealDone: () -> Unit,
 ) {
     val context = LocalContext.current
     val graphicsLayer = rememberGraphicsLayer()
@@ -381,6 +392,74 @@ private fun BoardContent(
             }
         }
     }
+    // The deal: the tiles fall onto the board, a fresh deal only and with animations on. A tap
+    // hurries it
+    val drop = remember {
+        if (!dealDrop || !settings.animationsEnabled) return@remember null
+        val look = DealDrop.preview ?: DealLook()
+        // Out of view: above the screen's top edge, which lies across the table
+        val top = floatArrayOf(canvasW / 2f, 0f)
+        android.graphics.Matrix().also { TableCamera.planeMatrix(canvasW, canvasH).invert(it) }.mapPoints(top)
+        val tileH = baseTransform.tileHeight
+        DealDrop(gameState.tiles, DealDrop.seedOf(gameState.tiles), look, tileShare = tileH / canvasH) { tile ->
+            val centre = baseTransform.tilePixelY(tile.y, tile.z) + tileH / 2f
+            // Its bottom edge, enlarged and turned, clear of the top
+            (centre - top[1] + tileH * DEAL_SKY_MARGIN) / (tileH * (1f - look.loom * tileH / canvasH / 2f))
+        }
+    }
+    var dealMs by remember { mutableFloatStateOf(0f) }
+    var dealing by remember { mutableStateOf(drop != null) }
+    var dealPace by remember { mutableFloatStateOf(1f) }
+    // What has landed, for the shadow map and covering, caught up a few times a second
+    var landed by remember { mutableStateOf(drop?.landedBy(gameState.tiles, 0f) ?: gameState.tiles) }
+    val latestOnDealClack by rememberUpdatedState(onDealClack)
+    val latestOnDealDone by rememberUpdatedState(onDealDone)
+    LaunchedEffect(drop) {
+        if (drop == null) {
+            if (dealDrop) latestOnDealDone()
+            return@LaunchedEffect
+        }
+        val clacks = drop.clacks(DealDrop.seedOf(gameState.tiles))
+        var next = 0
+        var caughtUp = 0f
+        delay(drop.look.delayMs.toLong().milliseconds)
+        var last = withFrameNanos { it }
+        var lastClack = -Float.MAX_VALUE
+        while (dealMs < drop.totalMs) {
+            withFrameNanos { now ->
+                dealMs += (now - last) / 1e6f * dealPace
+                last = now
+            }
+            while (next < clacks.size && clacks[next].atMs <= dealMs) {
+                val clack = clacks[next++]
+                // Hurried: fewer, so it never rattles
+                if (dealPace > 1f && dealMs - lastClack < DEAL_HURRIED_CLACK_MS * dealPace) continue
+                lastClack = dealMs
+                latestOnDealClack(clack)
+            }
+            if (dealMs - caughtUp >= DEAL_CATCH_UP_MS) {
+                caughtUp = dealMs
+                landed = drop.landedBy(latestTiles, dealMs)
+            }
+        }
+        dealing = false
+        latestOnDealDone()
+    }
+    // Shadows and covering follow the tiles as they land
+    val shadowTiles = if (dealing) landed else gameState.tiles
+    val dealOrder = remember { gameState.tiles.filter { !it.isRemoved }.sortedWith(TileDrawOrder) }
+    val dealCovered = remember(landed) {
+        if (drop == null) {
+            emptySet()
+        } else {
+            val seen = TileCulling.visibleInDrawOrder(landed).mapTo(HashSet()) { it.id }
+            landed.filter { !it.isRemoved && it.id !in seen }.mapTo(HashSet()) { it.id }
+        }
+    }
+    val dealPose = remember { DealPose() }
+    val shadowPose = remember { DealPose() }
+    val airborne = remember { ArrayList<BoardTile>() }
+
     // Shadow map rebuilt only when tiles go or the size changes: first at once, later off the main
     // thread, the old map shown meanwhile. Scaling only re-places it
     val tracedShadows = firelit
@@ -389,12 +468,12 @@ private fun BoardContent(
     val topLayer = remember(gameState.tiles) { gameState.tiles.filter { !it.isRemoved }.maxOfOrNull { it.z } ?: 0 }
     // Surface map for image sets by the fire, so its light follows the relief (remade once loaded)
     val relief = firelit && !settings.lowPerformance && TileKits.current.stone && ImperialImages.loaded.value
-    val shadowMap by produceState<BoardShadowMap?>(null, gameState.tiles, canvasW, canvasH, relief) {
+    val shadowMap by produceState<BoardShadowMap?>(null, shadowTiles, canvasW, canvasH, relief) {
         val layout = currentTransform
         value = if (value == null) {
-            BoardShadowMap.build(gameState.tiles, layout, canvasW, canvasH, relief)
+            BoardShadowMap.build(shadowTiles, layout, canvasW, canvasH, relief)
         } else {
-            withContext(Dispatchers.Default) { BoardShadowMap.build(gameState.tiles, layout, canvasW, canvasH, relief) }
+            withContext(Dispatchers.Default) { BoardShadowMap.build(shadowTiles, layout, canvasW, canvasH, relief) }
         }
     }
     val placedShadows = shadowMap?.placed(currentTransform, canvasH)
@@ -447,7 +526,12 @@ private fun BoardContent(
             IntSize(canvasW.roundToInt(), boardHeight.roundToInt()), canvasW, canvasH, zoom, pan, baseTransform.tileWidth,
         )?.let { tableRelief = it }
     }
-    val tapAt = { offset: Offset ->
+    val tapAt = tapAt@{ offset: Offset ->
+        // A tap while dealing hurries the deal and selects nothing
+        if (dealing) {
+            dealPace = DEAL_HURRY
+            return@tapAt
+        }
         // Undo zoom and camera
         val p = floatArrayOf((offset.x - pan.x) / zoom, (offset.y - pan.y) / zoom)
         latestScreenToPlane.mapPoints(p)
@@ -564,7 +648,10 @@ private fun BoardContent(
                 null
             }
 
-            val sortedTiles = visibleTiles
+            // While dealing: every tile shown so far, less those the landed ones cover
+            val dealNow = if (dealing) drop else null
+            val sortedTiles = if (dealNow != null) dealOrder else visibleTiles
+            airborne.clear()
 
             val nativeCanvas = drawContext.canvas.nativeCanvas
             nativeCanvas.save()
@@ -574,25 +661,44 @@ private fun BoardContent(
                 Rect(-canvasW * 0.25f, -canvasH * 0.25f, canvasW * 1.25f, canvasH * 1.25f),
                 layerPaint,
             )
-            var layerShaded = 0
+            // Falling tiles' shadows land on the table too
+            var layerShaded = if (dealNow != null) -1 else 0
             if (!PerfSwitches.isOff("tiles")) for (tile in sortedTiles) {
+                if (dealNow != null) {
+                    if (tile.id in dealCovered) continue
+                    dealNow.pose(tile.id, dealMs, dealPose)
+                    if (!dealPose.shown) continue
+                }
                 // Each raised layer's contact shadows go down first, so its own tiles cover any
                 // reaching a same-height neighbour
                 if (tile.z > layerShaded) {
                     layerShaded = tile.z
                     for (above in sortedTiles) {
                         if (above.z != tile.z) continue
-                        TileRenderer.drawContactShadow(
-                            this,
-                            currentTransform.tilePixelX(above.x, above.z),
-                            currentTransform.tilePixelY(above.y, above.z),
-                            currentTransform.tileWidth,
-                            currentTransform.tileHeight,
-                        )
+                        val ax = currentTransform.tilePixelX(above.x, above.z)
+                        val ay = currentTransform.tilePixelY(above.y, above.z)
+                        if (dealNow != null) {
+                            if (above.id in dealCovered) continue
+                            dealNow.pose(above.id, dealMs, shadowPose)
+                            if (!shadowPose.shown) continue
+                            if (!shadowPose.landed) {
+                                // Nearly down: under its own layer's tiles. Higher ones' come later
+                                if (shadowPose.rise <= DEAL_HANDOFF) drawDropShadows(shadowPose, above, ax, ay, currentTransform, canvasW, canvasH, flame)
+                                continue
+                            }
+                        }
+                        if (above.z == 0) continue
+                        TileRenderer.drawContactShadow(this, ax, ay, currentTransform.tileWidth, currentTransform.tileHeight)
                     }
                 }
                 val px = currentTransform.tilePixelX(tile.x, tile.z)
                 val py = currentTransform.tilePixelY(tile.y, tile.z)
+                if (dealNow != null && !dealPose.landed) {
+                    // High ones on their own layer, above the board; nearly down, in their place
+                    if (dealPose.rise > DEAL_HANDOFF) airborne += tile
+                    else drawDealTile(tile, dealPose, px, py, currentTransform, canvasW, canvasH, flame, topLayer)
+                    continue
+                }
                 val isSelected = tile.id == gameState.selectedTileId
                 val isHinted = gameState.hintPair?.let { it.first == tile.id || it.second == tile.id } ?: false
                 val isBlockedFlash = (blockedFlashId != null) && (tile.id == blockedFlashId)
@@ -623,6 +729,15 @@ private fun BoardContent(
                 )
             }
 
+            // Tiles high in the air are above everything landed: their shadows fall across it all
+            if (dealNow != null) for (tile in airborne) {
+                dealNow.pose(tile.id, dealMs, shadowPose)
+                drawDropShadows(
+                    shadowPose, tile, currentTransform.tilePixelX(tile.x, tile.z), currentTransform.tilePixelY(tile.y, tile.z),
+                    currentTransform, canvasW, canvasH, flame,
+                )
+            }
+
             // Lamp and firelight multiply everything on the table (alpha untouched)
             if (!PerfSwitches.isOff("tilelight")) drawRect(
                 brush = TableSurfaceRenderer.tileLight(canvasW, canvasH, flame, placedShadows, tracedShadows, fresh = tilesCulled),
@@ -630,6 +745,27 @@ private fun BoardContent(
                 size = Size(canvasW * 1.5f, canvasH * 1.5f),
                 blendMode = BlendMode.Modulate,
             )
+
+            // Tiles high in the air, like the smashing pairs: lit, not shadow-mapped; lowest first
+            if (dealNow != null && airborne.isNotEmpty()) {
+                airborne.sortBy { dealNow.pose(it.id, dealMs, dealPose); dealPose.rise }
+                val area = dealBounds(airborne, dealNow, dealMs, dealPose, currentTransform)
+                drawContext.canvas.saveLayer(area, layerPaint)
+                for (tile in airborne) {
+                    dealNow.pose(tile.id, dealMs, dealPose)
+                    drawDealTile(
+                        tile, dealPose, currentTransform.tilePixelX(tile.x, tile.z), currentTransform.tilePixelY(tile.y, tile.z),
+                        currentTransform, canvasW, canvasH, flame, topLayer,
+                    )
+                }
+                if (!PerfSwitches.isOff("tilelight")) drawRect(
+                    brush = TableSurfaceRenderer.raisedTileLight(canvasW, canvasH, flame),
+                    topLeft = area.topLeft,
+                    size = area.size,
+                    blendMode = BlendMode.Modulate,
+                )
+                drawContext.canvas.restore()
+            }
 
             // Smashing pairs on their own small layer, lit but not shadow-mapped (that would show
             // the tiles beneath through them)
@@ -996,6 +1132,133 @@ private fun DrawScope.drawSmashAnimation(
 }
 
 private val fadePaint = Paint()
+
+// Deal: a falling tile leaves the air for its place in the board below this height (tile heights:
+// half a layer)
+private const val DEAL_HANDOFF = 0.065f
+// Room above the view's top edge when a tile starts (tile heights), for its size and turn
+private const val DEAL_SKY_MARGIN = 0.8f
+// The landed tiles' shadow map and covering are caught up this often
+private const val DEAL_CATCH_UP_MS = 120f
+// A tap speeds the deal by this, its clacks no closer than this (ms of the hurried clock / pace)
+private const val DEAL_HURRY = 4f
+private const val DEAL_HURRIED_CLACK_MS = 90f
+// A falling tile's height above its place for its shadows, per pixel it is drawn up the screen: the
+// fall is drawn larger than life, the light's geometry isn't. Lower for the fire, which is low
+// itself, so its shadow is on the table for most of the fall rather than a flash at the end
+private const val DEAL_LIFT = 0.244f
+private const val DEAL_FIRE_LIFT = 0.061f
+// A tile's thickness in tile widths, as tileShadows has it
+private const val DEAL_THICKNESS = 0.12f
+// The fire's shadow shows once thrown no more than this many times the tile's distance from the hearth
+private const val DEAL_FIRE_REACH = 3f
+
+/**
+ * A falling tile's shadows, cast from where the lights are. The lamp's leans away from the lamp,
+ * further the higher the tile, broad and soft, and closes in, sharpening into its resting shadow, as
+ * it lands. By the fire, once the tile is below the flames, a long streak thrown away from the hearth
+ * sweeps in towards it, ending as its resting fire shadow; it flickers with the flames.
+ */
+private fun DrawScope.drawDropShadows(
+    pose: DealPose, tile: BoardTile, x: Float, y: Float, transform: BoardTransform, w: Float, h: Float, flame: FlameLight,
+) {
+    val tileW = transform.tileWidth
+    val tileH = transform.tileHeight
+    val cx = x + tileW / 2f
+    val cy = y + tileH / 2f
+    val rest = tileShadows(cx, cy, tile.z, tileW, w, h, flame)
+    val near = pose.shadow
+    val lift = pose.rise * tileH * DEAL_LIFT
+    val top = tileW * DEAL_THICKNESS
+    val base = tile.z * top
+    // The lamp: beyond its resting cast by the extra height
+    val stretch = TableSurfaceRenderer.lampStretch(w, h)
+    val lampH = LAMP_HEIGHT * h - base
+    val extra = (lift + top) / (lampH - lift - top).coerceAtLeast(top) - top / (lampH - top)
+    val lampAway = rest.lamp + Offset(cx - (w / 2f + LAMP_U * stretch * h), cy - (h / 2f - LAMP_V * h)) * extra
+    TileRenderer.drawRestingShadowsAt(this, tile.z, x, y, tileW, tileH, rest.copy(lamp = lampAway, lampDarkness = rest.lampDarkness * near * near))
+    // Its soft part fades as the sharp one comes in
+    TileRenderer.drawDropShadow(
+        this, x, y, tileW, tileH, strength = rest.lampDarkness * near * (1f - near) * 2f, spread = 0.3f * (1f - near), away = lampAway,
+        softness = 1f - near,
+    )
+    // The fire: from its underside to its top, so a streak, only once below the flames
+    val fireShare = (1f - rest.lampDarkness) / 0.6f
+    val fireH = flame.flameHeight * h - base
+    val fireLift = pose.rise * tileH * DEAL_FIRE_LIFT
+    if (flame.power <= 0f || fireShare < 0.02f || fireLift >= fireH) return
+    val k0 = fireLift / (fireH - fireLift)
+    if (k0 >= DEAL_FIRE_REACH) return
+    val k1 = if (fireLift + top < fireH) min((fireLift + top) / (fireH - fireLift - top), DEAL_FIRE_REACH) else DEAL_FIRE_REACH
+    val away = Offset(cx - (w / 2f + flame.u * h), cy - (h / 2f - flame.v * h))
+    val fade = 1f - k0 / DEAL_FIRE_REACH
+    val strength = (fireShare * fade * fade).coerceAtMost(1f)
+    val from = away * k0
+    val to = away * k1
+    val stamps = ((to - from).getDistance() / (tileW * 0.3f)).toInt().coerceIn(1, 8)
+    // Overlapping stamps make up the streak's strength
+    val each = 1f - (1f - strength).pow(1f / stamps)
+    for (k in 0 until stamps) {
+        val along = if (stamps == 1) 0.5f else k / (stamps - 1f)
+        TileRenderer.drawDropShadow(
+            this, x, y, tileW, tileH, strength = each, spread = 0.08f + 0.2f * (1f - near), away = from + (to - from) * along,
+            softness = 0.4f + 0.6f * (1f - near),
+        )
+    }
+}
+
+/** A tile of the deal in the air or settling: raised, nearer, turned. */
+private fun DrawScope.drawDealTile(
+    tile: BoardTile, pose: DealPose, px: Float, py: Float, transform: BoardTransform, w: Float, h: Float, flame: FlameLight, topLayer: Int,
+) {
+    val tileW = transform.tileWidth
+    val tileH = transform.tileHeight
+    val x = px + pose.shiftX * tileW
+    val y = py - pose.rise * tileH
+    val pivot = Offset(x + tileW / 2f, y + tileH / 2f)
+    withTransform({
+        rotate(pose.rotation, pivot)
+        scale(pose.scale, pose.scale, pivot)
+    }) {
+        TileRenderer.drawTile(
+            scope = this,
+            boardTile = tile,
+            x = x,
+            y = y,
+            width = tileW,
+            height = tileH,
+            glare = tileGlare(px + tileW / 2f, py + tileH / 2f, w, h, flame),
+            // Its shadows are drawn where it will rest
+            shadows = TileShadows(Offset.Zero, lampDarkness = 0f),
+            layerShade = ((topLayer - tile.z) * LAYER_SHADE * TileKits.current.layerCue)
+                .coerceAtMost(LAYER_SHADE_MAX * TileKits.current.layerCue.coerceAtLeast(1f)),
+            rightAway = sideAway(px + tileW, py + tileH / 2f, w, h, flame, 1f, 0f),
+            belowAway = sideAway(px + tileW / 2f, py + tileH, w, h, flame, 0f, -1f),
+        )
+    }
+}
+
+/** Reach of the tiles in the air: raised, enlarged and turned. */
+private fun dealBounds(tiles: List<BoardTile>, drop: DealDrop, ms: Float, pose: DealPose, transform: BoardTransform): Rect {
+    var left = Float.MAX_VALUE
+    var top = Float.MAX_VALUE
+    var right = -Float.MAX_VALUE
+    var bottom = -Float.MAX_VALUE
+    val w = transform.tileWidth
+    val h = transform.tileHeight
+    for (tile in tiles) {
+        drop.pose(tile.id, ms, pose)
+        // Centre, and half the diagonal of the enlarged tile (any turn stays within it)
+        val cx = transform.tilePixelX(tile.x, tile.z) + w / 2f + pose.shiftX * w
+        val cy = transform.tilePixelY(tile.y, tile.z) + h / 2f - pose.rise * h
+        val reach = pose.scale * 0.5f * sqrt(w * w + h * h) * 1.15f
+        left = minOf(left, cx - reach)
+        top = minOf(top, cy - reach)
+        right = maxOf(right, cx + reach)
+        bottom = maxOf(bottom, cy + reach)
+    }
+    return Rect(left, top, right, bottom)
+}
 
 private fun DrawScope.drawSingleAnimatingTile(
     tile: BoardTile,

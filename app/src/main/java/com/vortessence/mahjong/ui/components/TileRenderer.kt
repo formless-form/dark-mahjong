@@ -369,6 +369,56 @@ object TileRenderer {
     }
 
     /**
+     * A falling tile's shadow on what it will rest on, at its resting place ([x], [y]): [strength]
+     * 0..1 darkens as it nears, [spread] (tile widths) widens it, [softness] 0..1 blurs it (from the
+     * contact shadow's edge to a broad blur), and it is cast [away] (pixels) from the light.
+     */
+    fun drawDropShadow(
+        scope: DrawScope, x: Float, y: Float, width: Float, height: Float, strength: Float, spread: Float, away: Offset,
+        softness: Float = 0f,
+    ) {
+        if (strength <= 0.01f || PerfSwitches.isOff("contact")) return
+        val grow = width * spread
+        val left = x + width * BoardTransform.LAYER_SHIFT_FACTOR_X + away.x - grow
+        val top = y + height * BoardTransform.LAYER_SHIFT_FACTOR_Y + away.y - grow
+        val right = left + width + 2f * grow
+        val bottom = top + height + 2f * grow
+        val soft = softness.coerceIn(0f, 1f)
+        val canvas = scope.drawContext.canvas.nativeCanvas
+        if (soft < 0.99f) {
+            val pad = width * CONTACT_BLUR * CONTACT_PAD
+            contactRect.set(left - pad, top - pad, right + pad, bottom + pad)
+            dropPaint.alpha = (DROP_SHADOW_ALPHA * strength.coerceAtMost(1f) * (1f - soft) * 255).roundToInt()
+            canvas.drawBitmap(contactStamp(width), null, contactRect, dropPaint)
+        }
+        if (soft > 0.01f) {
+            val pad = width * SOFT_BLUR * CONTACT_PAD
+            contactRect.set(left - pad, top - pad, right + pad, bottom + pad)
+            dropPaint.alpha = (DROP_SHADOW_ALPHA * strength.coerceAtMost(1f) * soft * 255).roundToInt()
+            canvas.drawBitmap(softStamp(width), null, contactRect, dropPaint)
+        }
+    }
+
+    /** [contactStamp]'s shape blurred broadly, for a shadow cast from high up. */
+    private fun softStamp(width: Float): Bitmap {
+        val made = softBitmap
+        if (made != null && width < softWidth * 1.15f && width > softWidth * 0.85f) return made
+        val w = width.coerceAtLeast(8f)
+        val h = w * BoardTransform.ASPECT_RATIO
+        val blur = w * SOFT_BLUR
+        val pad = blur * CONTACT_PAD
+        val bitmap = Bitmap.createBitmap(ceil(w + 2f * pad).toInt(), ceil(h + 2f * pad).toInt(), Bitmap.Config.ALPHA_8)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        }
+        val r = w * 0.085f * 1.5f
+        android.graphics.Canvas(bitmap).drawRoundRect(pad, pad, pad + w, pad + h, r, r, paint)
+        softBitmap = bitmap
+        softWidth = w
+        return bitmap
+    }
+
+    /**
      * The contact shadow's shape blurred once into an alpha image for tiles about [width] wide
      * (remade on a large size change): a stamp, not a blur per frame.
      */
@@ -597,6 +647,13 @@ object TileRenderer {
     }
 
     /** The shadows under a tile: its resting shadow, cast from the lamp, and on the table a soft base. */
+    /** A tile's resting shadows alone, for a tile still falling to ([x], [y]) (MahjongBoard's deal). */
+    fun drawRestingShadowsAt(scope: DrawScope, layerZ: Int, x: Float, y: Float, width: Float, height: Float, shadows: TileShadows) {
+        if (shadows.lampDarkness <= 0.005f || PerfSwitches.isOff("rest")) return
+        val inset = max(TILE_GAP_MIN, width * TILE_GAP) / 2f
+        drawRestingShadows(scope, layerZ, x + inset, y + inset, width - 2f * inset, height - 2f * inset, shadows)
+    }
+
     private fun drawRestingShadows(scope: DrawScope, layerZ: Int, x: Float, y: Float, width: Float, height: Float, shadows: TileShadows) {
         val depthX = width * BoardTransform.LAYER_SHIFT_FACTOR_X
         val depthY = height * BoardTransform.LAYER_SHIFT_FACTOR_Y
@@ -2109,6 +2166,12 @@ object TileRenderer {
     private val contactPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         color = android.graphics.Color.argb((CONTACT_SHADOW_ALPHA * 255).roundToInt(), 0, 0, 0)
     }
+    private const val DROP_SHADOW_ALPHA = 0.55f
+    // A high falling tile's shadow's blur, in tile widths
+    private const val SOFT_BLUR = 0.3f
+    private var softBitmap: Bitmap? = null
+    private var softWidth = 0f
+    private val dropPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { color = android.graphics.Color.BLACK }
     private val contactRect = RectF()
     private var contactBitmap: Bitmap? = null
     private var contactWidth = 0f

@@ -98,6 +98,7 @@ fun MahjongApp(viewModel: MahjongViewModel, updates: AppUpdates, tips: Tips? = n
     val perfQuestion by viewModel.perfQuestion.collectAsStateWithLifecycle()
     val boardFresh by viewModel.boardFresh.collectAsStateWithLifecycle()
     val deal by viewModel.deal.collectAsStateWithLifecycle()
+    val dealDrop by viewModel.dealDrop.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
 
     val back = remember { PredictiveBackState() }
@@ -190,6 +191,9 @@ fun MahjongApp(viewModel: MahjongViewModel, updates: AppUpdates, tips: Tips? = n
                         // Free in the tutorial (and its free play)
                         hints = if (tutorialStep != null || gameState?.let { TutorialScript.isTutorial(it) } == true) null else progress.hints,
                         deal = deal,
+                        dealDrop = dealDrop,
+                        onDealClack = { viewModel.playDealClack(it) },
+                        onDealDone = { viewModel.dealDropped() },
                         quickGame = quickGame,
                         onAnotherQuickGame = { viewModel.anotherQuickGame() },
                         totalLevels = viewModel.currentLevelConstellations.size,
