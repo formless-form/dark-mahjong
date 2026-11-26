@@ -122,10 +122,6 @@ data class GlazeLook(
     val micaSize: Float = 1.2f,
     // Stamped before the pictures, so raised white pictures and colour bars stay readable
     val underArt: Boolean = false,
-    // Translucent stone (jade): how brightly its paler patches and veins glow with light from
-    // within, in [glowTint], as the fire falls on them (JadeStone.glow)
-    val glow: Float = 0f,
-    val glowTint: Color = Color.White,
 )
 
 /** How a colour bar's colours are kept apart. */

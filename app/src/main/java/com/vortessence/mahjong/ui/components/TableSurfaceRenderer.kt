@@ -339,22 +339,17 @@ half4 main(float2 p) {
         val s = glazeShader ?: RuntimeShader(GLAZE_AGSL).also { glazeShader = it }
         setGlazeUniforms(s, width, height, flame, look)
         s.setFloatUniform("twinkle", 0f)
-        s.setFloatUniform("glow", 0f)
-        s.setFloatUniform("tint", 1f, 1f, 1f)
         return s
     }
 
     /**
      * [glaze]'s light for mica flecks, each glinting as the flickering flame swings to the angle
-     * it faces (dim by the lamp alone), or for a jade's glow within, in its tint. Its own shader,
-     * as [glaze]'s is used in the same frame.
+     * it faces (dim by the lamp alone). Its own shader, as [glaze]'s is used in the same frame.
      */
     fun mica(width: Float, height: Float, flame: FlameLight, look: GlazeLook): RuntimeShader {
         val s = micaShader ?: RuntimeShader(GLAZE_AGSL).also { micaShader = it }
         setGlazeUniforms(s, width, height, flame, look)
         s.setFloatUniform("twinkle", look.twinkle)
-        s.setFloatUniform("glow", look.glow)
-        s.setFloatUniform("tint", look.glowTint.red, look.glowTint.green, look.glowTint.blue)
         return s
     }
 
@@ -1004,8 +999,6 @@ uniform float flameSpread;
 uniform float lampLevel;
 uniform float2 look;        // GlazeLook: broad, fireSheen
 uniform float twinkle;      // mica: how brightly it glints (0: not mica)
-uniform float glow;         // a translucent stone's glow within (0: none), in tint
-uniform float3 tint;
 const float2 LAMP_MIRROR = float2($LAMP_MIRROR_U, $LAMP_MIRROR_V);
 $GLAZE_SHAPES_AGSL
 half4 main(float2 p) {
@@ -1031,11 +1024,6 @@ half4 main(float2 p) {
         float angle = dot(faces, flame.xy) * 90.0 + flame.z * 3.0 * faces.x + 6.2832 * glazeHash(spot + float2(3.0, 11.0));
         float glint = pow(0.5 + 0.5 * cos(angle), 40.0);
         a = 0.3 * steady + fire * (0.3 + twinkle * glint);
-    }
-    // Light from within: the paler stone glowing, a little by the lamp, mostly as the fire falls
-    if (glow > 0.0) {
-        a = clamp((0.4 * steady + fire) * glow, 0.0, 1.0);
-        return half4(half3(tint * a), a);
     }
     return half4(clamp(a, 0.0, 1.0));
 }

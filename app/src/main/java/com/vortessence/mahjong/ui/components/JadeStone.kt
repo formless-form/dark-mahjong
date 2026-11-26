@@ -17,9 +17,7 @@ import kotlin.math.sqrt
  * through them, softened as polish and depth blur them, a fine sugary grain over it all, faint
  * white fibres in the paler stone, the deep patches a richer green and the whole drifting between
  * teal and yellow-green. [STONES] stones (Gareth's number, 2026-11-26), each made once and shown
- * in the four orientations of [TileWear.orientation], as the wear is. With each, a [glow] mask: where the stone
- * is pale enough to glow with light from within, for a lit glaze's translucency
- * ([GlazeLook.glow]).
+ * in the four orientations of [TileWear.orientation], as the wear is.
  */
 object JadeStone {
     // Near the photo's own detail (its egg is 475 pixels across), so each crystal, grain and fibre
@@ -55,7 +53,7 @@ object JadeStone {
     private const val MEAN = 0.44f
     private const val SPREAD = 0.109f
 
-    private class Made(val faces: Array<ImageBitmap>, val glows: Array<ImageBitmap>)
+    private class Made(val faces: Array<ImageBitmap>)
 
     @Volatile
     private var made: Made? = null
@@ -67,26 +65,16 @@ object JadeStone {
     /** [look]'s stone, to be shown mirrored as [mirrorX] and [mirrorY] say. */
     fun face(look: Int): ImageBitmap = faceOverride?.invoke(look) ?: of().faces[look % STONES]
 
-    /** [look]'s glow mask (white, as strong as the stone lets light in), mirrored as [face]. */
-    fun glow(look: Int): ImageBitmap = of().glows[look % STONES]
-
     fun mirrorX(look: Int) = faceOverride == null && TileWear.orientation(look) % 2 == 1
     fun mirrorY(look: Int) = faceOverride == null && TileWear.orientation(look) >= 2
 
     @Synchronized
     private fun of(): Made {
         made?.let { return it }
-        val faces = arrayOfNulls<ImageBitmap>(STONES)
-        val glows = arrayOfNulls<ImageBitmap>(STONES)
-        for (variant in 0 until STONES) {
-            val (face, glow) = generate(variant)
-            faces[variant] = face
-            glows[variant] = glow
-        }
-        return Made(faces.requireNoNulls(), glows.requireNoNulls()).also { made = it }
+        return Made(Array(STONES) { generate(it) }).also { made = it }
     }
 
-    private fun generate(variant: Int): Pair<ImageBitmap, ImageBitmap> {
+    private fun generate(variant: Int): ImageBitmap {
         val n = WIDTH * HEIGHT
         val seed = variant * 7919 + 4421
         val big = FloatArray(n)
@@ -141,7 +129,6 @@ object JadeStone {
         }
         val softFibres = blur(fibres, 0.5f * PIXEL)
         val pixels = IntArray(n)
-        val glowPixels = IntArray(n)
         val c = FloatArray(3)
         for (i in 0 until n) {
             val l = light[i] + 1.6f * softFibres[i] + facets[i] * smooth(-0.6f, 0.8f, soft[i])
@@ -155,12 +142,8 @@ object JadeStone {
             c[0] -= 0.6f * d
             c[2] += 0.5f * d
             pixels[i] = argb(c[0], c[1], c[2])
-            // Pale stone lets light in
-            val glow = (0.12f + 0.75f * smooth(0.3f, 1.6f, soft[i]) + 3f * softFibres[i] + 2f * facets[i]).coerceIn(0f, 1f)
-            glowPixels[i] = ((glow * 255f).toInt() shl 24) or 0xFFFFFF
         }
-        fun image(p: IntArray) = Bitmap.createBitmap(p, WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).asImageBitmap()
-        return image(pixels) to image(glowPixels)
+        return Bitmap.createBitmap(pixels, WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
     // The photo's colour at brightness [l], run on towards whitish green past its brightest

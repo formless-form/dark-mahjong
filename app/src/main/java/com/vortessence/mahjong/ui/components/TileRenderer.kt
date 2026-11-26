@@ -1017,7 +1017,7 @@ object TileRenderer {
             // Lit glaze under the pictures (GlazeLook.underArt)
             private val underArt = masks != null && kit.glaze?.underArt == true
 
-            // The glow within (or mica) first, the glaze's reflections over it
+            // The mica first, the glaze's reflections over it
             private fun stampGlaze(canvas: android.graphics.Canvas, look: Int) {
                 val masks = masks ?: return
                 micas?.let { inner -> micaShader?.let { stampLit(canvas, inner[look], it) } }
@@ -1159,7 +1159,7 @@ object TileRenderer {
         @Volatile
         var glazeShader: android.graphics.Shader? = null
 
-        /** The same for the mica masks (GlazeLook.twinkle), or a jade's glow (GlazeLook.glow). */
+        /** The same, glinting as mica does (GlazeLook.twinkle), for the mica masks. */
         @Volatile
         var micaShader: android.graphics.Shader? = null
 
@@ -1316,14 +1316,11 @@ object TileRenderer {
                     if (glaze.twinkle <= 0f) drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit)
                 }
             } else null
-            // Glinting mica, or a translucent stone's glow, in a mask of its own, lit through
-            // micaShader
+            // Glinting mica in a mask of its own, lit through micaShader
             val micas = if (masks != null && glaze != null && glaze.twinkle > 0f && kit.terrazzo > 0f) Array(TileWear.LOOKS) { look ->
                 mask(width, ih) {
                     drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit, micaSize = glaze.micaSize)
                 }
-            } else if (masks != null && glaze != null && glaze.glow > 0f && kit.jadeStone) Array(TileWear.LOOKS) { look ->
-                mask(width, ih) { drawJadeImage(this, JadeStone.glow(look), look, face.topLeft, face.size) }
             } else null
             val glares = if (masks != null) emptyArray() else Array(TileWear.LOOKS) { look ->
                 image(width, ih) {

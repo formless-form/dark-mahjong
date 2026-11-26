@@ -118,16 +118,10 @@ class TileSurfacePreview {
     @Test fun terrazzoC() = compare(terrazzo(GlazeLook(base = 0.35f, broad = 1f, fireSheen = 0.9f, twinkle = 4f, micaSize = 3f, underArt = true)), "terrazzo", lit = true, mode = "c")
 
     // Jade: the mottled set as it shipped up to 1.4.21, and TileKits.JADE (the stone worked out
-    // from Gareth's photo, 2026-11-26); next, B and C add a lit glaze and the glow within
-    private val jadeMottled = TileKits.JADE.copy(jadeStone = false, wear = 0.4f, shine = 1f, art = Color(0xFFF4ECD6))
-    private val jadeB = TileKits.JADE.copy(
-        glaze = GlazeLook(base = 0.2f, broad = 0.8f, fireSheen = 0.5f, underArt = true, glow = 0.6f, glowTint = Color(0xFF8CF0A6)),
-    )
-    private val jadeC = jadeB.copy(neutralLight = 0.3f, glaze = jadeB.glaze!!.copy(glow = 0.9f))
+    // from Gareth's photo, 2026-11-26). A glow within was tried and dropped ("not helping")
+    private val jadeMottled = TileKits.JADE.copy(jadeStone = false, wear = 0.4f, shine = 1f, art = Color(0xFFF4ECD6), edge = 1.1f)
     @Test fun jadeOld() = compare(jadeMottled, "jade", lit = false)
     @Test fun jadeA() = compare(TileKits.JADE, "jade", lit = true, mode = "a")
-    @Test fun jadeB() = compare(jadeB, "jade", lit = true, mode = "b")
-    @Test fun jadeC() = compare(jadeC, "jade", lit = true, mode = "c")
 
     // Eight large faces each, current and refined, to set beside the photo
     @Test fun jadeFaces() {
