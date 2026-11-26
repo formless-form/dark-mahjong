@@ -79,13 +79,28 @@ internal fun fireworksSnapshot(seed: Long, seconds: Float, lite: Boolean = false
     return { scope -> show.draw(scope) }
 }
 
+/** A match's burst at ([x], [y]) reaching [reach] px on a canvas [canvasHeight] tall, [seconds] on, for previews. */
+internal fun matchBurstSnapshot(seed: Long, seconds: Float, x: Float, y: Float, reach: Float, canvasHeight: Float, tile: Tile? = null): (DrawScope) -> Unit {
+    val sim = FireworksSimulation(Random(1L), SingleBurst(), cap = 90, rich = true, shell = 40)
+    sim.restart(Random(seed), x / canvasHeight, y / canvasHeight, size = reach / canvasHeight / 0.19f, startedAt = seed, palette = tile?.let(::sparkPalette))
+    var t = 0f
+    while (t < seconds) {
+        sim.step(1f / 60f)
+        t += 1f / 60f
+    }
+    return { scope -> sim.draw(scope, canvasHeight) }
+}
+
 /**
  * One small, cheap shell per match. A reused pool, so a match allocates nothing; quick matches
  * overlap, the oldest giving way when all are busy.
  */
 internal class MatchBursts(lite: Boolean = false) {
     private val pool = Array(POOL) {
-        FireworksSimulation(Random(it + 1L), SingleBurst(), cap = if (lite) LITE_SPARKS else MATCH_SPARKS, allowCrackle = !lite, rich = !lite)
+        FireworksSimulation(
+            Random(it + 1L), SingleBurst(), cap = if (lite) LITE_SPARKS else MATCH_ROOM, allowCrackle = !lite, rich = !lite,
+            shell = if (lite) LITE_SPARKS else MATCH_SPARKS,
+        )
     }
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
@@ -128,8 +143,9 @@ internal class MatchBursts(lite: Boolean = false) {
 
     private companion object {
         const val POOL = 3
-        // Just enough to read as a shell at tile size
+        // Just enough to read as a shell at tile size, with room for the glitter it sheds
         const val MATCH_SPARKS = 40
+        const val MATCH_ROOM = 90
         // Low-performance mode: still a sparkle, a third of the drawing
         const val LITE_SPARKS = 14
     }
@@ -171,9 +187,15 @@ private class FireworksSimulation(
     private val cap: Int = 4200,
     private val allowCrackle: Boolean = true,
     private val lite: Boolean = false,
-    // Trails; for the show also glitter and a lingering haze
+    // Trails and glitter; for the show also a lingering haze
     private val rich: Boolean = false,
+    // A lone shell's sparks (the rest of [cap] is room for its glitter)
+    private val shell: Int = cap,
 ) {
+    // More sparkle (Gareth, 2026-11-26): the show's glitter on a match's burst too, and on more
+    // of the show's shells; perfOff=sparkle shows it as it was
+    private val sparkle = !PerfSwitches.isOff("sparkle")
+
     private val x = FloatArray(cap)
     private val y = FloatArray(cap)
     private val vx = FloatArray(cap)
@@ -281,7 +303,7 @@ private class FireworksSimulation(
             x[i] += vx[i] * dt
             y[i] += vy[i] * dt
             // Glitter, kept to three quarters of the sparks so new shells always find room
-            if (sheds[i] && liveCount < cap * 3 / 4 && rnd.nextFloat() < GLITTER_RATE * dt) shed(i)
+            if (sheds[i] && liveCount < cap * 3 / 4 && rnd.nextFloat() < (if (sparkle) SPARKLE_RATE else GLITTER_RATE) * dt) shed(i)
         }
         liveCount = live
         for (f in 0 until flashCount) if (flashLife[f] > 0f) flashLife[f] -= dt
@@ -314,8 +336,12 @@ private class FireworksSimulation(
             // Half the shell's colour, half the warm smoke it lights
             hazeR[k] = 0.5f * cr + 0.5f; hazeG[k] = 0.5f * cg + 0.3f; hazeB[k] = 0.5f * cb + 0.15f
         }
-        // About one show shell in three trails glitter
-        val glitters = hazeCount > 0 && style != BurstStyle.WILLOW && rnd.nextFloat() < 0.3f
+        // Over half the show's shells trail glitter (a third before more sparkle), and a match's
+        // sparks do too, half of them
+        val glitters = when {
+            hazeCount > 0 -> style != BurstStyle.WILLOW && rnd.nextFloat() < (if (sparkle) 0.55f else 0.3f)
+            else -> sparkle && rich && single != null
+        }
 
         val count = when (style) {
             BurstStyle.RING -> 90
@@ -325,7 +351,7 @@ private class FireworksSimulation(
             else -> 150
         }.let {
             when {
-                single != null -> (it * cap / 150).coerceAtMost(cap)
+                single != null -> (it * shell / 150).coerceAtMost(cap)
                 lite -> it * 2 / 5
                 else -> it
             }
@@ -372,7 +398,7 @@ private class FireworksSimulation(
                 cb = if (style == BurstStyle.WILLOW) 0.45f else pb,
                 er = er, eg = eg, eb = eb,
                 crackles = style == BurstStyle.CRACKLE,
-                sheds = glitters,
+                sheds = glitters && (single == null || rnd.nextFloat() < 0.5f),
             )
         }
     }
@@ -540,8 +566,9 @@ private class FireworksSimulation(
 // Seconds of flight a trail shows; a match's is shorter, to keep play uncluttered
 private const val TRAIL_S = 0.18f
 private const val MATCH_TRAIL_S = 0.13f
-// Glitter flecks a shedding spark drops per second
+// Glitter flecks a shedding spark drops per second, as it was and with more sparkle
 private const val GLITTER_RATE = 9f
+private const val SPARKLE_RATE = 14f
 private const val HAZE_LIFE = 2.2f
 
 /** A trail's glow, head at the right: fading to nothing at its tail, soft across. Alpha-only. */
