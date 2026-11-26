@@ -12,8 +12,10 @@ at 1.4x got lost in the stardust on a phone's speaker (2026-11-14). All CC0.
 pitches and stardust; writes stone_match_1.ogg to stone_match_4.ogg.
 
 --deal: the clack alone, mono, no stardust, for the tiles landing as a game is dealt (Gareth,
-2026-11-26: "can you use the match "clack" sound when they drop?"): deal_clack_1.ogg to
-deal_clack_4.ogg, or with --stone stone_deal_clack_1.ogg to stone_deal_clack_4.ogg.
+2026-11-26: "can you use the match "clack" sound when they drop?"), six semitones lower than the
+match's (he picked 11 of a range from the match's pitch down an octave): deal_clack_1.ogg to
+deal_clack_4.ogg, or with --stone stone_deal_clack_1.ogg to stone_deal_clack_4.ogg (the stone's
+own pitch, as its match).
 
 Needs Python 3 with numpy, and ffmpeg (with libvorbis). Run from the repo root:
     python3 tools/make-match-sounds.py [--stone] [--deal] [--source WAV] [--speed X] [--out DIR]
@@ -34,6 +36,8 @@ SR = 44100
 # Sped up 2x: an octave up
 CLACK_CHAIN = "pan=mono|c0=c0,afade=t=in:d=0.001"
 SPEED = 2.0
+# The deal's: six semitones below the match's
+DEAL_SPEED = 2.0 ** 0.5
 PITCHES = [0.955, 0.985, 1.015, 1.045]
 
 # Stardust: G major pentatonic (the game's music is pentatonic), two octaves from about 3 kHz
@@ -159,6 +163,8 @@ def main():
         CLACK_LEVEL = STONE_CLACK_LEVEL
     if a.deal:
         name = "stone_deal_clack" if a.stone else "deal_clack"
+        if not a.stone:
+            SPEED = DEAL_SPEED
     SOURCE = a.source or SOURCE
     SPEED = a.speed or SPEED
     OUT = a.out or OUT
