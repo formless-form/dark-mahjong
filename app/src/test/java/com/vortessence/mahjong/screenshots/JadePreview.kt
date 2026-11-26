@@ -143,7 +143,7 @@ class JadePreview {
     private fun mottled(top: Long, bottom: Long, side: Long, backing: Long, dark: Long, light: Long, vein: Long, strength: Float = 1f) =
         TileKits.JADE.copy(
             faceTop = Color(top), faceBottom = Color(bottom), side = Color(side), backing = Color(backing),
-            mottle = strength, mottleTones = listOf(Color(dark), Color(light), Color(vein)),
+            mottle = strength, mottleTones = listOf(Color(dark), Color(light), Color(vein)), jadeStone = false,
         )
 
     // As shipped in 1.4.15, unmottled

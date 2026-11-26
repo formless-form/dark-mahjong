@@ -84,6 +84,11 @@ data class TileKit(
     // [mottleTones] (dark clouds, light clouds, veins). Jade, 2026-11-14
     val mottle: Float = 0f,
     val mottleTones: List<Color> = emptyList(),
+    // Polished jade worked out point by point (JadeStone) in place of the mottle
+    val jadeStone: Boolean = false,
+    // The glaze's still reflections (lamp window, polished band, sheen) this strong against
+    // Ivory's: more for a polished stone
+    val shine: Float = 1f,
     // Picture scale within the face, and lift (fraction of tile height) to leave the dots room
     val artScale: Float = 0.85f,
     val artLift: Float = 0f,
@@ -117,6 +122,10 @@ data class GlazeLook(
     val micaSize: Float = 1.2f,
     // Stamped before the pictures, so raised white pictures and colour bars stay readable
     val underArt: Boolean = false,
+    // Translucent stone (jade): how brightly its paler patches and veins glow with light from
+    // within, in [glowTint], as the fire falls on them (JadeStone.glow)
+    val glow: Float = 0f,
+    val glowTint: Color = Color.White,
 )
 
 /** How a colour bar's colours are kept apart. */
@@ -210,9 +219,11 @@ object TileKits {
     }
 
     /**
-     * Polished mid-green jade, mottled like the real stone, with Charcoal's pictures and bar, a
-     * soft bevel and tile-to-tile tone. Modelled on Gareth's photo of polished jade; his pick,
-     * 2026-11-14 (JadePreview mock-up 9, over darker and lighter greens).
+     * Polished green jade with Charcoal's pictures and bar, a soft bevel and tile-to-tile tone.
+     * The stone is worked out point by point (JadeStone), matched to Gareth's photo of polished
+     * jade; his picks, 2026-11-26 (TileSurfacePreview): its texture zoomed in so a tile is a small
+     * piece of stone, a little darker than the photo, twice Ivory's still shine, light wear, and
+     * soft gold pictures. Before: a mottle of soft clouds (his pick, 2026-11-14, JadePreview 9).
      */
     val JADE = CHARCOAL.copy(
         name = "Jade",
@@ -221,14 +232,16 @@ object TileKits {
         side = Color(0xFF1C4A2E),
         backing = Color(0xFF12301E),
         bevelHighlight = Color(0xFF9CC9B0),
-        art = Color(0xFFF4ECD6),
+        art = Color(0xFFEDD8A0),
         terrazzo = 0f,
-        wear = 0.4f,
+        wear = 0.15f,
         bevel = 0.8f,
         toneVariation = 1.2f,
         mottle = 1f,
         // Deep clouds, pale clouds, veins and flecks
         mottleTones = listOf(Color(0xFF103D22), Color(0xFF5DAE72), Color(0xFFCDEBD3)),
+        jadeStone = true,
+        shine = 2f,
         glaze = null,
     )
 

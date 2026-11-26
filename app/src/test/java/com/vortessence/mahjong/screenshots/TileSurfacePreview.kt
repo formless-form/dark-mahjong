@@ -1,20 +1,32 @@
 package com.vortessence.mahjong.screenshots
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.TableSurface
+import com.vortessence.mahjong.data.model.Tile
+import com.vortessence.mahjong.data.model.TileSuit
 import com.vortessence.mahjong.data.model.WideBoards
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.BoardSolvabilityGenerator
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import com.vortessence.mahjong.ui.components.GlazeLook
+import com.vortessence.mahjong.ui.components.LampColour
 import com.vortessence.mahjong.ui.components.PerfSwitches
 import com.vortessence.mahjong.ui.components.TileKit
 import com.vortessence.mahjong.ui.components.TileKits
@@ -28,6 +40,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.random.Random
 
 /**
@@ -102,6 +116,55 @@ class TileSurfacePreview {
     @Test fun terrazzoA() = compare(terrazzo(GlazeLook(base = 0.15f, broad = 0.6f, fireSheen = 0.4f, twinkle = 2f, micaSize = 1.8f, underArt = true)), "terrazzo", lit = true, mode = "a")
     @Test fun terrazzoB() = compare(TileKits.CHARCOAL, "terrazzo", lit = true, mode = "b")
     @Test fun terrazzoC() = compare(terrazzo(GlazeLook(base = 0.35f, broad = 1f, fireSheen = 0.9f, twinkle = 4f, micaSize = 3f, underArt = true)), "terrazzo", lit = true, mode = "c")
+
+    // Jade: the mottled set as it shipped up to 1.4.21, and TileKits.JADE (the stone worked out
+    // from Gareth's photo, 2026-11-26); next, B and C add a lit glaze and the glow within
+    private val jadeMottled = TileKits.JADE.copy(jadeStone = false, wear = 0.4f, shine = 1f, art = Color(0xFFF4ECD6))
+    private val jadeB = TileKits.JADE.copy(
+        glaze = GlazeLook(base = 0.2f, broad = 0.8f, fireSheen = 0.5f, underArt = true, glow = 0.6f, glowTint = Color(0xFF8CF0A6)),
+    )
+    private val jadeC = jadeB.copy(neutralLight = 0.3f, glaze = jadeB.glaze!!.copy(glow = 0.9f))
+    @Test fun jadeOld() = compare(jadeMottled, "jade", lit = false)
+    @Test fun jadeA() = compare(TileKits.JADE, "jade", lit = true, mode = "a")
+    @Test fun jadeB() = compare(jadeB, "jade", lit = true, mode = "b")
+    @Test fun jadeC() = compare(jadeC, "jade", lit = true, mode = "c")
+
+    // Eight large faces each, current and refined, to set beside the photo
+    @Test fun jadeFaces() {
+        TileWear.prepareNow()
+        val faces = listOf(
+            Tile(TileSuit.BAMBOO, 6), Tile(TileSuit.CIRCLE, 9), Tile(TileSuit.CHARACTER, 5), Tile(TileSuit.WIND, 1),
+            Tile(TileSuit.DRAGON, 1), Tile(TileSuit.SEASON, 1), Tile(TileSuit.CIRCLE, 1), Tile(TileSuit.BAMBOO, 9),
+        )
+        // The target: a stretch of Gareth's reference photo on the faces (build/jade-ref/patch.png,
+        // local only, never committed), each look flipped its own way
+        val patch = File("build/jade-ref/patch.png").takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+        val kits = listOf("old" to jadeMottled, "a" to TileKits.JADE) + (if (patch != null) listOf("photo" to TileKits.JADE) else emptyList())
+        for ((name, kit) in kits) {
+            com.vortessence.mahjong.ui.components.JadeStone.faceOverride = if (name == "photo") { look ->
+                val m = android.graphics.Matrix().apply { setScale(if (look % 2 == 1) -1f else 1f, if (look % 4 >= 2) -1f else 1f) }
+                Bitmap.createBitmap(patch!!, 0, 0, patch.width, patch.height, m, true).asImageBitmap()
+            } else null
+            val tileW = 220f
+            val tileH = tileW * 1.33f
+            val gap = tileW * 0.15f
+            val across = 4
+            val w = (across * (tileW + gap) + gap).toInt()
+            val h = ((faces.size / across) * (tileH + gap) + gap).toInt()
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val lamp = LampColour.tiles().let { Color(it[0], it[1], it[2]) }
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(w.toFloat(), h.toFloat())) {
+                drawRect(Color(0xFF3A2416))
+                faces.forEachIndexed { i, tile ->
+                    TileRenderer.drawSample(this, tile, gap + (i % across) * (tileW + gap), gap + (i / across) * (tileH + gap), tileW, tileH, kit, look = i)
+                }
+                drawRect(lamp, blendMode = BlendMode.Modulate)
+            }
+            File(OUT).mkdirs()
+            FileOutputStream("$OUT/jade-faces-$name.png").use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        com.vortessence.mahjong.ui.components.JadeStone.faceOverride = null
+    }
 
     private companion object {
         const val OUT = "build/tile-surface"

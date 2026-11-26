@@ -558,7 +558,7 @@ private fun BoardContent(
             val glazeLook = TileKits.current.glaze
             val lit = glazeLook != null && TileRenderer.TileAtlas.litGlaze(TileKits.current)
             TileRenderer.TileAtlas.glazeShader = if (lit) TableSurfaceRenderer.glaze(canvasW, canvasH, flame, glazeLook!!) else null
-            TileRenderer.TileAtlas.micaShader = if (lit && glazeLook!!.twinkle > 0f) {
+            TileRenderer.TileAtlas.micaShader = if (lit && (glazeLook!!.twinkle > 0f || glazeLook.glow > 0f)) {
                 TableSurfaceRenderer.mica(canvasW, canvasH, flame, glazeLook)
             } else {
                 null

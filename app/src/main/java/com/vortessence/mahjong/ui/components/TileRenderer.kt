@@ -461,7 +461,7 @@ object TileRenderer {
 
         // Clear glaze over the flat face: sharp lamp reflections (rippled, with a hotspot at the
         // lamp's mirror point), scratch flares and edge glints
-        if (!PerfSwitches.isOff("glaze") && !TileKits.current.stone) drawGlaze(scope, look, face.topLeft, face.size, width, glare, GlazePart.ALL)
+        if (!PerfSwitches.isOff("glaze") && !TileKits.current.stone) drawGlaze(scope, look, face.topLeft, face.size, width, glare, GlazePart.ALL, TileKits.current.shine)
         if (isSelected) drawGoldRim(scope, x, y, width, height)
     }
 
@@ -492,7 +492,7 @@ object TileRenderer {
         getTileVector(tile)?.let { drawArtwork(scope, it, x, y, width, height, kit, faceColours(tile)) }
         drawWear(scope, look, face.topLeft, face.size, kit)
         drawTone(scope, look, face.topLeft, face.size, kit)
-        if (!kit.stone) drawGlaze(scope, look, face.topLeft, face.size, width, 0f, GlazePart.ALL)
+        if (!kit.stone) drawGlaze(scope, look, face.topLeft, face.size, width, 0f, GlazePart.ALL, kit.shine)
     }
 
     private val sampleRect = RectF()
@@ -1017,11 +1017,11 @@ object TileRenderer {
             // Lit glaze under the pictures (GlazeLook.underArt)
             private val underArt = masks != null && kit.glaze?.underArt == true
 
+            // The glow within (or mica) first, the glaze's reflections over it
             private fun stampGlaze(canvas: android.graphics.Canvas, look: Int) {
                 val masks = masks ?: return
+                micas?.let { inner -> micaShader?.let { stampLit(canvas, inner[look], it) } }
                 glazeShader?.let { stampLit(canvas, masks[look], it) }
-                val micas = micas ?: return
-                micaShader?.let { stampLit(canvas, micas[look], it) }
             }
 
             // [mask] coloured by the light [shader] works out at each point
@@ -1159,7 +1159,7 @@ object TileRenderer {
         @Volatile
         var glazeShader: android.graphics.Shader? = null
 
-        /** The same, flashing as mica does (GlazeLook.twinkle), for the mica masks. */
+        /** The same for the mica masks (GlazeLook.twinkle), or a jade's glow (GlazeLook.glow). */
         @Volatile
         var micaShader: android.graphics.Shader? = null
 
@@ -1297,7 +1297,7 @@ object TileRenderer {
                 image(width, ih) {
                     drawWear(this, look, face.topLeft, face.size, kit)
                     drawTone(this, look, face.topLeft, face.size, kit)
-                    drawGlaze(this, look, face.topLeft, face.size, w, 0f, GlazePart.FIXED)
+                    drawGlaze(this, look, face.topLeft, face.size, w, 0f, GlazePart.FIXED, kit.shine)
                 }
             }
             // The glare at full strength, faded per tile; or, for a lit glaze, where and how
@@ -1316,11 +1316,14 @@ object TileRenderer {
                     if (glaze.twinkle <= 0f) drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit)
                 }
             } else null
-            // Twinkling mica in a mask of its own, lit through glazeShaders' second
+            // Glinting mica, or a translucent stone's glow, in a mask of its own, lit through
+            // micaShader
             val micas = if (masks != null && glaze != null && glaze.twinkle > 0f && kit.terrazzo > 0f) Array(TileWear.LOOKS) { look ->
                 mask(width, ih) {
                     drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit, micaSize = glaze.micaSize)
                 }
+            } else if (masks != null && glaze != null && glaze.glow > 0f && kit.jadeStone) Array(TileWear.LOOKS) { look ->
+                mask(width, ih) { drawJadeImage(this, JadeStone.glow(look), look, face.topLeft, face.size) }
             } else null
             val glares = if (masks != null) emptyArray() else Array(TileWear.LOOKS) { look ->
                 image(width, ih) {
@@ -1379,7 +1382,9 @@ object TileRenderer {
         micaSize: Float = 1.2f,
     ) {
         if (kit.woodGrain > 0f && flakes && !PerfSwitches.isOff("terrazzo")) drawWoodGrain(scope, look, topLeft, size, kit.woodGrain, kit.woodFigure)
-        if (kit.mottle > 0f && flakes && !PerfSwitches.isOff("terrazzo")) drawMottle(scope, look, topLeft, size, kit)
+        if (kit.mottle > 0f && flakes && !PerfSwitches.isOff("terrazzo")) {
+            if (kit.jadeStone) drawJadeStone(scope, look, topLeft, size) else drawMottle(scope, look, topLeft, size, kit)
+        }
         val strength = kit.terrazzo
         if (strength <= 0f || PerfSwitches.isOff("terrazzo")) return
         val random = kotlin.random.Random(TERRAZZO_SEED + look * 7919)
@@ -1460,6 +1465,34 @@ object TileRenderer {
                 }
             }
         }
+    }
+
+    /** Polished jade ([TileKit.jadeStone]), [look]'s stone the way round it faces, over the whole face. */
+    private fun drawJadeStone(scope: DrawScope, look: Int, topLeft: Offset, size: Size) {
+        val unit = size.width
+        val clip = Path().apply {
+            addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width, topLeft.y + size.height, CornerRadius(unit * 0.085f * 0.9f)))
+        }
+        scope.clipPath(clip) { drawJadeImage(this, JadeStone.face(look), look, topLeft, size) }
+    }
+
+    // A jade image ([JadeStone]) over the face at [topLeft], mirrored as [look] faces
+    private fun drawJadeImage(scope: DrawScope, image: androidx.compose.ui.graphics.ImageBitmap, look: Int, topLeft: Offset, size: Size) {
+        val sx = if (JadeStone.mirrorX(look)) -1f else 1f
+        val sy = if (JadeStone.mirrorY(look)) -1f else 1f
+        scope.withTransform(
+            transformBlock = { scale(sx, sy, Offset(topLeft.x + size.width / 2f, topLeft.y + size.height / 2f)) },
+            drawBlock = {
+                drawImage(
+                    image = image,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(image.width, image.height),
+                    dstOffset = IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    filterQuality = FilterQuality.Medium,
+                )
+            },
+        )
     }
 
     /**
@@ -1697,14 +1730,16 @@ object TileRenderer {
         width: Float,
         glare: Float,
         part: GlazePart,
+        // The still reflections' strength (TileKit.shine)
+        shine: Float = 1f,
     ) {
         val cornerR = width * 0.085f
         val corner = CornerRadius(cornerR * 0.9f, cornerR * 0.9f)
         val fixed = part != GlazePart.GLARE
         // A reflection as strong as [still] whatever the light, plus [lit] times the glare
         fun reflect(still: Float, lit: Float) = when (part) {
-            GlazePart.ALL -> still + lit * glare
-            GlazePart.FIXED -> still
+            GlazePart.ALL -> still * shine + lit * glare
+            GlazePart.FIXED -> still * shine
             GlazePart.GLARE -> lit
         }
         val wobbleRaw = TileWear.wobble(look)
