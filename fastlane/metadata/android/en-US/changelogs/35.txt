@@ -1,0 +1,4 @@
+New in 1.4.22:
+• New games start with the tiles falling onto the table, clacking softly as they land
+• Glazed tiles, a new Jade set and a closer camera
+• Fixes and improvements
