@@ -20,13 +20,14 @@ class BoardFitTest {
     private val padding = 48f
 
     // On a Pixel 9 Pro's board area, tiles are at least 30 dp upright (no constant zooming), and
-    // 27.5 dp on its side (Mah's boards since 1.4.16, as tools/import-mah-layouts.py kept)
+    // 26.5 dp on its side (Mah's boards since 1.4.16, as tools/import-mah-layouts.py kept, at 27.5
+    // until the camera came closer, 2026-11-26: Goldfish fell to 26.8, which Gareth accepted)
     @Test
     fun everyLevelHasPhoneSizedTiles() {
         for (level in ConstellationRepository.levelConstellations) {
             val tiles = level.positions.map { BoardTile(0, Tile(TileSuit.DRAGON, 1), it) }
             val t = if (level.onSide) computeBoardTransform(tiles, 830f, 410f, 16f) else computeBoardTransform(tiles, 427f, 792f, 16f)
-            val least = if (level.onSide) 27.5f else 30f
+            val least = if (level.onSide) 26.5f else 30f
             assertTrue("${level.name}: tiles are ${t.tileWidth} dp wide", t.tileWidth >= least)
         }
     }

@@ -12,16 +12,22 @@ import kotlin.math.sin
  * Plane shader units: u right, v away from the viewer, in screen heights, origin at screen centre.
  */
 object TableCamera {
-    /** Small enough that upper layers never hide lower tiles' faces. */
-    const val TILT_DEGREES = 20f
+    /** Small enough that upper layers never hide lower tiles' faces. Previews may try others. */
+    @Volatile
+    var TILT_DEGREES = 20f
 
-    /** In screen heights: further means milder perspective. */
-    const val DISTANCE = 2.2f
+    /**
+     * In screen heights: further means milder perspective. 1.5 (from 2.2), so the table and the
+     * board recede: about a fifth smaller at the top than at the bottom (Gareth's pick,
+     * 2026-11-26, CameraPreview A). Previews may try others.
+     */
+    @Volatile
+    var DISTANCE = 1.5f
 
     /** Pinch-zoom limit, as a multiple of the fitted board. */
     const val MAX_ZOOM = 3f
 
-    private val tilt = Math.toRadians(TILT_DEGREES.toDouble()).toFloat()
+    private val tilt get() = Math.toRadians(TILT_DEGREES.toDouble()).toFloat()
 
     /** Plane (u, v) to screen pixels on a [w] x [h] canvas. */
     fun planeToScreen(u: Float, v: Float, w: Float, h: Float): Pair<Float, Float> {

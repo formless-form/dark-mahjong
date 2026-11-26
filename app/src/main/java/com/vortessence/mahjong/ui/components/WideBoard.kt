@@ -15,10 +15,20 @@ fun isWideBoard(tiles: List<BoardTile>, onSide: Boolean = false): Boolean {
     // Constellation.onSide layouts always are
     if (onSide) return true
     if (tiles.isEmpty()) return false
-    val upright = computeBoardTransform(tiles, 412f, 740f, PADDING).unitX
-    val onItsSide = computeBoardTransform(tiles, 753f, 388f, PADDING).unitX
+    val bounds = BoardBounds.of(tiles.map { it.position })
+    val upright = shapeUnit(bounds, 412f, 740f)
+    val onItsSide = shapeUnit(bounds, 753f, 388f)
     return onItsSide >= upright * WIDE_GAIN
 }
+
+// The layout's unit fitted [w] x [h] as the camera stood until 2026-11-26 (its near edge widened
+// by [SHAPE_WIDENING] whatever the board's size): which boards play on their side, and their
+// shape labels, are the layouts' own and stay as they were when the camera came closer (Gareth)
+private fun shapeUnit(bounds: BoardBounds, w: Float, h: Float): Float =
+    kotlin.math.min(maxOf(10f, (w - PADDING * 2f) / SHAPE_WIDENING) / bounds.width, maxOf(10f, h - PADDING * 2f) / bounds.height)
+
+// TableCamera.nearEdgeScale() at its old distance, 2.2 screen heights, tilted 20 degrees
+private const val SHAPE_WIDENING = 1.08428f
 
 // Only Nine Dragon Pagoda (x1.9) today; Classic Turtle (x1.6) and Mini Turtle (x1.5) play fine upright
 const val WIDE_GAIN = 1.75f
@@ -34,7 +44,7 @@ enum class LayoutShape(val label: String?) {
 
 fun layoutShape(positions: List<TilePosition>): LayoutShape {
     val bounds = BoardBounds.of(positions)
-    val aspect = bounds.width * TableCamera.nearEdgeScale() / bounds.height
+    val aspect = bounds.width * SHAPE_WIDENING / bounds.height
     return when {
         aspect >= WIDE_ASPECT -> LayoutShape.WIDE
         aspect <= TALL_ASPECT -> LayoutShape.TALL

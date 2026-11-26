@@ -1086,7 +1086,6 @@ internal fun computeBoardTransform(
     paddingPx: Float,
     maxZoomFactor: Float = 1f,
     baseUnitX: Float = 0f,
-    widthSqueeze: Float = TableCamera.nearEdgeScale(),
 ): BoardTransform {
     val aspectRatio = BoardTransform.ASPECT_RATIO
 
@@ -1096,11 +1095,25 @@ internal fun computeBoardTransform(
     val totalNormW = bounds.width
     val totalNormH = bounds.height
 
-    val contentW = max(10f, (availableWidth - paddingPx * 2f) / widthSqueeze)
-    val contentH = max(10f, availableHeight - paddingPx * 2f)
-    val paddingX = (availableWidth - contentW) * 0.5f
-
-    var unitX = min(contentW / totalNormW, contentH / totalNormH)
+    // Centred on the screen, the board's near rows are widened and lengthened by the camera as
+    // far as they reach towards the viewer: the largest board whose near edge, so magnified, fits
+    // within the padding (found by halving; it grows steadily with the tiles' size)
+    val roomW = max(10f, availableWidth - paddingPx * 2f)
+    val roomH = max(10f, availableHeight - paddingPx * 2f)
+    val tilt = Math.toRadians(TableCamera.TILT_DEGREES.toDouble()).toFloat()
+    val distance = TableCamera.DISTANCE
+    fun fits(unit: Float): Boolean {
+        val halfH = (totalNormH * unit * 0.5f / availableHeight).coerceAtMost(0.5f)
+        val near = distance / (distance - halfH * kotlin.math.sin(tilt))
+        return totalNormW * unit * near <= roomW && totalNormH * unit * kotlin.math.cos(tilt) * near <= roomH
+    }
+    var low = 0f
+    var high = min(roomW / totalNormW, roomH / (totalNormH * kotlin.math.cos(tilt)))
+    repeat(24) {
+        val mid = (low + high) * 0.5f
+        if (fits(mid)) low = mid else high = mid
+    }
+    var unitX = low
     if (baseUnitX > 0f && maxZoomFactor > 1f) {
         unitX = min(unitX, baseUnitX * maxZoomFactor)
     }
@@ -1114,8 +1127,8 @@ internal fun computeBoardTransform(
     val boardPixelW = totalNormW * unitX
     val boardPixelH = totalNormH * unitX
 
-    val startX = paddingX + (contentW - boardPixelW) * 0.5f - minNormX * unitX
-    val startY = paddingPx + (contentH - boardPixelH) * 0.5f - minNormY * unitX
+    val startX = (availableWidth - boardPixelW) * 0.5f - minNormX * unitX
+    val startY = (availableHeight - boardPixelH) * 0.5f - minNormY * unitX
 
     return BoardTransform(
         unitX = unitX,
