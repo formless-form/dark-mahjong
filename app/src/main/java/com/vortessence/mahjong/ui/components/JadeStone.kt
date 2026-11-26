@@ -49,8 +49,9 @@ object JadeStone {
         floatArrayOf(0.610f, 0.429f, 0.676f, 0.480f),
         floatArrayOf(0.683f, 0.516f, 0.745f, 0.564f),
     )
-    // Its brightness: mean and spread (the photo's mean 0.486, a little darker: Gareth, 2026-11-26)
-    private const val MEAN = 0.44f
+    // Its brightness: mean and spread (the photo's mean 0.486; darker, near the mottled Jade it
+    // replaced: Gareth, 2026-11-26)
+    private const val MEAN = 0.385f
     private const val SPREAD = 0.109f
 
     private class Made(val faces: Array<ImageBitmap>)
