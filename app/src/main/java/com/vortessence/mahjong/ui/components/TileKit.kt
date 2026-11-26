@@ -161,7 +161,8 @@ object TileKits {
         raised = false,
         cutShadow = Color(0x5A3A2A18),
         cutLight = Color(0x99FFFDF6),
-        glaze = GlazeLook(base = 0.6f, broad = 0.6f, fireSheen = 0.4f, lift = 0.6f),
+        // Under the pictures, so the sheen never washes out their ink (Gareth, 2026-11-26)
+        glaze = GlazeLook(base = 0.6f, broad = 0.6f, fireSheen = 0.4f, lift = 0.6f, underArt = true),
     )
 
     /**
