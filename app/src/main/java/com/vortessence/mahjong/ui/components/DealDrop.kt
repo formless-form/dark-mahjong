@@ -194,27 +194,25 @@ internal class DealDrop(
     }
 
     /**
-     * The clacks to play: not one per tile (machine-gun), at most one per [gapMs] or so, louder
-     * where several land together; pitch and volume vary, a little higher on tiles than on the table.
+     * A clack for every tile as it lands. Tiles landing together share the loudness, each the
+     * softer the more there are, so a big board pours down like a cascade rather than a machine-gun;
+     * pitch and volume vary, a little higher on tiles than on the table.
      */
-    fun clacks(seed: Long, gapMs: Float = 70f, jitterMs: Float = 45f): List<DealClack> {
+    fun clacks(seed: Long): List<DealClack> {
         val random = Random(seed xor 0x5DEECE66DL)
-        val out = ArrayList<DealClack>()
-        var next = -Float.MAX_VALUE
-        var gathered = 0
-        for ((at, tile) in landings) {
-            if (at < next) {
-                gathered++
-                continue
-            }
+        val times = landings.map { it.first }
+        var from = 0
+        var to = 0
+        return landings.map { (at, tile) ->
+            // Landings within TOGETHER_MS either side
+            while (times[from] < at - TOGETHER_MS) from++
+            while (to < times.size && times[to] <= at + TOGETHER_MS) to++
+            val together = (to - from).coerceAtLeast(1)
             val onTiles = tile.z > 0
-            val volume = (0.32f + 0.16f * random.nextFloat()) * (1f + 0.12f * gathered).coerceAtMost(1.35f)
+            val volume = (0.32f + 0.16f * random.nextFloat()) / sqrt(together.toFloat())
             val rate = (if (onTiles) 1.04f else 0.94f) + 0.10f * (random.nextFloat() * 2f - 1f)
-            out += DealClack(at, volume.coerceAtMost(0.6f), rate, onTiles)
-            gathered = 0
-            next = at + gapMs + jitterMs * random.nextFloat()
+            DealClack(at, volume.coerceAtLeast(MIN_CLACK), rate, onTiles)
         }
-        return out
     }
 
     companion object {
@@ -223,6 +221,9 @@ internal class DealDrop(
         var preview: DealLook? = null
 
         private const val HOP_SHARE = 0.38f
+        // Clacks this close (ms) count as landing together, and the softest one
+        private const val TOGETHER_MS = 60f
+        private const val MIN_CLACK = 0.1f
 
         /** The same for the same deal, run to run (enums' hash codes aren't). */
         fun seedOf(tiles: List<BoardTile>): Long = tiles.fold(17L) { h, t ->

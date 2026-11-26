@@ -11,8 +11,12 @@ at 1.4x got lost in the stardust on a phone's speaker (2026-11-14). All CC0.
 --stone (Imperial's match): the clack at its own speed (sped up, stone loses its weight), same
 pitches and stardust; writes stone_match_1.ogg to stone_match_4.ogg.
 
+--deal: the clack alone, mono, no stardust, for the tiles landing as a game is dealt (Gareth,
+2026-11-26: "can you use the match "clack" sound when they drop?"): deal_clack_1.ogg to
+deal_clack_4.ogg, or with --stone stone_deal_clack_1.ogg to stone_deal_clack_4.ogg.
+
 Needs Python 3 with numpy, and ffmpeg (with libvorbis). Run from the repo root:
-    python3 tools/make-match-sounds.py [--stone] [--source WAV] [--speed X] [--out DIR]
+    python3 tools/make-match-sounds.py [--stone] [--deal] [--source WAV] [--speed X] [--out DIR]
 """
 import argparse
 import os
@@ -132,6 +136,14 @@ def take(index, pitch):
     return mix
 
 
+def clack_alone(pitch):
+    """The match's clack with no stardust, its tail faded."""
+    hit = clack(pitch) * CLACK_LEVEL
+    fade = int(0.02 * SR)
+    hit[-fade:] *= np.linspace(1, 0, fade)
+    return hit[:, None]
+
+
 def main():
     global SOURCE, CLACK_CHAIN, SPEED, OUT, CLACK_LEVEL
     args = argparse.ArgumentParser()
@@ -139,20 +151,23 @@ def main():
     args.add_argument("--source", help="the clack (default: the set's own)")
     args.add_argument("--speed", type=float, help="speed-up of the clack (default: the set's own)")
     args.add_argument("--out", help="where to write (default: the app's res/raw)")
+    args.add_argument("--deal", action="store_true", help="the clack alone, for the deal")
     a = args.parse_args()
     name = "tile_match"
     if a.stone:
         SOURCE, CLACK_CHAIN, SPEED, name = STONE_SOURCE, STONE_CHAIN, STONE_SPEED, "stone_match"
         CLACK_LEVEL = STONE_CLACK_LEVEL
+    if a.deal:
+        name = "stone_deal_clack" if a.stone else "deal_clack"
     SOURCE = a.source or SOURCE
     SPEED = a.speed or SPEED
     OUT = a.out or OUT
     for i, pitch in enumerate(PITCHES, start=1):
-        mix = take(i, pitch)
+        mix = clack_alone(pitch) if a.deal else take(i, pitch)
         with tempfile.TemporaryDirectory() as tmp:
             wav = os.path.join(tmp, "take.wav")
             with wave.open(wav, "wb") as w:
-                w.setnchannels(2)
+                w.setnchannels(mix.shape[1])
                 w.setsampwidth(2)
                 w.setframerate(SR)
                 w.writeframes((np.clip(mix, -1, 1) * 32767).astype(np.int16).tobytes())

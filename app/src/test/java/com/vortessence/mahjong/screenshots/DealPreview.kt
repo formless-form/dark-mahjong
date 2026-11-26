@@ -49,7 +49,11 @@ class DealPreview {
         TileKits.preview = null
     }
 
-    private fun deal(name: String, layoutId: String, look: DealLook, surface: TableSurface, fire: Boolean, frameMs: Float = FRAME_MS) {
+    // [frames] false: only the clacks, as a render with the same deal plays them
+    private fun deal(
+        name: String, layoutId: String, look: DealLook, surface: TableSurface, fire: Boolean, frameMs: Float = FRAME_MS,
+        frames: Boolean = true,
+    ) {
         assumeTrue("Set DEAL_FRAMES to render the mock-ups", System.getenv("DEAL_FRAMES") != null)
         TileWear.prepareNow()
         TileRenderer.TileAtlas.bakeInline = true
@@ -80,7 +84,7 @@ class DealPreview {
         var frame = 0
         var after = 0
         while (after * frameMs < TAIL_MS && frame < MAX_FRAMES) {
-            compose.onRoot().captureRoboImage("$OUT/$name-${frame.toString().padStart(3, '0')}.png")
+            if (frames) compose.onRoot().captureRoboImage("$OUT/$name-${frame.toString().padStart(3, '0')}.png")
             compose.mainClock.advanceTimeBy(frameMs.toLong())
             frame++
             if (done) after++
@@ -89,7 +93,7 @@ class DealPreview {
         File("$OUT/$name-clacks.csv").writeText(
             clacks.joinToString("\n") { "${it.atMs},${it.volume},${it.rate},${it.onTiles}" } + "\n",
         )
-        File("$OUT/$name-info.txt").writeText("$frame frames of ${frameMs.toInt()} ms, ${clacks.size} clacks\n")
+        if (frames) File("$OUT/$name-info.txt").writeText("$frame frames of ${frameMs.toInt()} ms, ${clacks.size} clacks\n")
     }
 
     // Round 1 (2026-11-26), faded in from a few layers up: "they need to be physically falling from
@@ -108,6 +112,8 @@ class DealPreview {
     // The look chosen (round 3), on a whole board by the fire at 60 fps: "maybe draw it at a high
     // frames rate (more frames) so it looks smoother?"
     @Test fun turtle60() = deal("turtle-60", "classic_turtle", DealLook(), TableSurface.ELM_WOOD, fire = true, frameMs = 16f)
+    // Its clacks again, after a change to them
+    @Test fun turtle60Clacks() = deal("turtle-60", "classic_turtle", DealLook(), TableSurface.ELM_WOOD, fire = true, frameMs = 16f, frames = false)
 
     // In the suite: a deal on the real board draws, clacks in order after the pause and a fall, and
     // ends settled, reporting it

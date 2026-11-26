@@ -63,14 +63,21 @@ class DealDropTest {
     }
 
     @Test
-    fun clacksAreSpacedAndFewerThanTiles() {
+    fun aClackForEveryTileSofterWhenManyLandTogether() {
         for (id in listOf("mini_turtle", "classic_turtle")) {
             val tiles = tiles(id)
-            val clacks = drop(tiles).clacks(DealDrop.seedOf(tiles))
-            assertTrue(clacks.size < tiles.size)
-            for ((a, b) in clacks.zipWithNext()) assertTrue("$id: ${b.atMs - a.atMs} ms apart", b.atMs - a.atMs >= 70f)
-            for (c in clacks) assertTrue(c.volume in 0.1f..0.6f && c.rate in 0.8f..1.2f)
+            val drop = drop(tiles)
+            val clacks = drop.clacks(DealDrop.seedOf(tiles))
+            assertEquals(drop.landings.map { it.first }, clacks.map { it.atMs })
+            for (c in clacks) assertTrue(c.volume in 0.1f..0.48f && c.rate in 0.8f..1.2f)
+            // Many together are no louder than a couple alone: the energy within any 120 ms is bounded
+            for (c in clacks) {
+                val energy = clacks.filter { abs(it.atMs - c.atMs) <= 60f }.sumOf { it.volume.toDouble() * it.volume }
+                assertTrue("$id: $energy at ${c.atMs}", energy <= 2 * 0.48 * 0.48)
+            }
         }
+        val few = drop(tiles("mini_turtle")).clacks(1L).size
+        assertEquals(tiles("mini_turtle").size, few)
     }
 
     @Test

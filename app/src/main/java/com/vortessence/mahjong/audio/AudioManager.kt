@@ -47,8 +47,9 @@ class AudioManager(private val context: Context) {
         .build()
     private var lastMatchTimeMs = 0L
 
+    // Room for a big board's deal, a clack for every tile landing (each short, many together)
     private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(8)
+        .setMaxStreams(16)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -74,10 +75,20 @@ class AudioManager(private val context: Context) {
         soundPool.load(context.applicationContext, R.raw.tile_match_4, 1),
     )
 
+    // The deal's tiles landing: the match's clack alone, no stardust (Gareth, 2026-11-26). Built by
+    // tools/make-match-sounds.py --deal
+    private val dealClackSoundIds = intArrayOf(
+        soundPool.load(context.applicationContext, R.raw.deal_clack_1, 1),
+        soundPool.load(context.applicationContext, R.raw.deal_clack_2, 1),
+        soundPool.load(context.applicationContext, R.raw.deal_clack_3, 1),
+        soundPool.load(context.applicationContext, R.raw.deal_clack_4, 1),
+    )
+
     // Imperial's stone sounds (the same tools with --stone): loaded only once Imperial is chosen,
     // since most players never have it and open-source builds never can
     private var stonePickSoundIds: IntArray? = null
     private var stoneMatchSoundIds: IntArray? = null
+    private var stoneDealClackSoundIds: IntArray? = null
 
     private fun loadStoneSounds() {
         if (stonePickSoundIds != null) return
@@ -92,12 +103,19 @@ class AudioManager(private val context: Context) {
             soundPool.load(app, R.raw.stone_match_3, 1),
             soundPool.load(app, R.raw.stone_match_4, 1),
         )
+        stoneDealClackSoundIds = intArrayOf(
+            soundPool.load(app, R.raw.stone_deal_clack_1, 1),
+            soundPool.load(app, R.raw.stone_deal_clack_2, 1),
+            soundPool.load(app, R.raw.stone_deal_clack_3, 1),
+            soundPool.load(app, R.raw.stone_deal_clack_4, 1),
+        )
     }
 
     // Only where the build has the Imperial images; the usual sounds until the stone ones are loaded
     private val stone get() = currentSettings?.tileSet == TileSet.IMPERIAL && ImperialImages.available
     private val pickSounds get() = (if (stone) stonePickSoundIds else null) ?: pickSoundIds
     private val matchSounds get() = (if (stone) stoneMatchSoundIds else null) ?: matchSoundIds
+    private val dealClackSounds get() = (if (stone) stoneDealClackSoundIds else null) ?: dealClackSoundIds
 
     // Built by tools/make-knock-sound.py
     private val blockedSoundIds = intArrayOf(soundPool.load(context.applicationContext, R.raw.tile_blocked, 1))
@@ -298,11 +316,11 @@ class AudioManager(private val context: Context) {
         vibrate { HapticPatterns.match(it, matchStreak) }
     }
 
-    /** A tile of the deal landing: a tap at [volume] of its loudness and [rate] (pitch). No haptics. */
+    /** A tile of the deal landing: the match's clack at [volume] and [rate] (pitch). No haptics. */
     fun playDealClack(volume: Float, rate: Float) {
         val settings = currentSettings ?: return
         if (settings.soundEnabled) {
-            playRandomSound(pickSounds, loudness(settings.soundVolume) * volume, rate = rate.coerceIn(0.5f, 2f))
+            playRandomSound(dealClackSounds, loudness(settings.soundVolume) * volume, rate = rate.coerceIn(0.5f, 2f))
         }
     }
 

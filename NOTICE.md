@@ -58,7 +58,7 @@ Dark Mahjong is made to be free of ads and tracking, with nothing to buy, offlin
 
 ### Match sound
 
-* **Files:** `app/src/main/res/raw/tile_match_1.ogg` to `tile_match_4.ogg`, built by `tools/make-match-sounds.py`: the Imperial stone clack `sounds/stone_clack.wav` (below) sped up 2×, at four slightly different pitches, over synthesised stardust (pentatonic chimes and a glitter fizz)
+* **Files:** `app/src/main/res/raw/tile_match_1.ogg` to `tile_match_4.ogg`, built by `tools/make-match-sounds.py`: the Imperial stone clack `sounds/stone_clack.wav` (below) sped up 2×, at four slightly different pitches, over synthesised stardust (pentatonic chimes and a glitter fizz); and `deal_clack_1.ogg` to `deal_clack_4.ogg` (`--deal`), the same clack alone, for the tiles landing as a game is dealt
 * **Source:** [Stone on Stone Hit](https://freesound.org/s/858891/) by **xtra1**, Freesound
 * **License:** [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain dedication); no attribution required
 
@@ -70,7 +70,7 @@ Dark Mahjong is made to be free of ads and tracking, with nothing to buy, offlin
 
 ### Imperial stone tap and match
 
-* **Files:** `app/src/main/res/raw/stone_tap_1.ogg` and `stone_tap_2.ogg`, and `stone_match_1.ogg` to `stone_match_4.ogg` (the match over the same synthesised stardust), built by `tools/make-tap-sounds.py --stone` and `tools/make-match-sounds.py --stone` from two hits cut from the recording: `sounds/stone_knock.wav` and `sounds/stone_clack.wav`. Played only with the Imperial set; open source like the other sounds
+* **Files:** `app/src/main/res/raw/stone_tap_1.ogg` and `stone_tap_2.ogg`, `stone_match_1.ogg` to `stone_match_4.ogg` (the match over the same synthesised stardust) and `stone_deal_clack_1.ogg` to `stone_deal_clack_4.ogg` (its clack alone, for the deal), built by `tools/make-tap-sounds.py --stone` and `tools/make-match-sounds.py --stone` from two hits cut from the recording: `sounds/stone_knock.wav` and `sounds/stone_clack.wav`. Played only with the Imperial set; open source like the other sounds
 * **Source:** [Stone on Stone Hit](https://freesound.org/s/858891/) by **xtra1**, Freesound
 * **License:** [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); no attribution required
 
