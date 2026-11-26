@@ -1008,7 +1008,33 @@ object TileRenderer {
             private val stoneShapes: Array<Bitmap>? = null,
             private val stoneWallRight: Array<Bitmap>? = null,
             private val stoneWallBelow: Array<Bitmap>? = null,
+            // A lit glaze's (TileKit.glaze): each look's glaze mask, stamped through glazeShader
+            // in place of its glare image
+            private val masks: Array<Bitmap>? = null,
+            // Its mica's, stamped through micaShader (GlazeLook.twinkle)
+            private val micas: Array<Bitmap>? = null,
         ) {
+            // Lit glaze under the pictures (GlazeLook.underArt)
+            private val underArt = masks != null && kit.glaze?.underArt == true
+
+            private fun stampGlaze(canvas: android.graphics.Canvas, look: Int) {
+                val masks = masks ?: return
+                glazeShader?.let { stampLit(canvas, masks[look], it) }
+                val micas = micas ?: return
+                micaShader?.let { stampLit(canvas, micas[look], it) }
+            }
+
+            // [mask] coloured by the light [shader] works out at each point
+            private fun stampLit(canvas: android.graphics.Canvas, mask: Bitmap, shader: android.graphics.Shader) {
+                glarePaint.alpha = 255
+                glarePaint.shader = shader
+                canvas.drawBitmap(mask, null, stampRect, glarePaint)
+                glarePaint.shader = null
+            }
+
+            /** Its glaze is lit pixel by pixel (masks, not glare images). */
+            internal val lit: Boolean get() = masks != null
+
             // Which of a stone set's bodies the tile [id] has
             private fun stoneIndex(id: Int) = TileWear.look(id) % (stoneBodies?.size ?: 1)
 
@@ -1104,8 +1130,13 @@ object TileRenderer {
                 stampRect.set(x, y, x + width, y + height)
                 val look = TileWear.look(tile.id)
                 if (terrazzos != null) canvas.drawBitmap(terrazzos[look], null, stampRect, stampPaint)
+                if (underArt) stampGlaze(canvas, look)
                 canvas.drawBitmap(art, null, stampRect, stampPaint)
                 canvas.drawBitmap(surfaces[look], null, stampRect, stampPaint)
+                if (masks != null) {
+                    if (!underArt) stampGlaze(canvas, look)
+                    return true
+                }
                 val g = glare.coerceIn(0f, 1f)
                 if (g > 0.01f) {
                     glarePaint.alpha = (g * 255f).roundToInt()
@@ -1121,10 +1152,50 @@ object TileRenderer {
         /** Some images are made, so tiles are stamped from them (the game's usual drawing). */
         val made: Boolean get() = baked != null
 
+        /**
+         * This frame's glaze light (TableSurfaceRenderer.glaze) for a set whose glaze is lit pixel
+         * by pixel, in flat table pixels; set before the tiles are drawn.
+         */
+        @Volatile
+        var glazeShader: android.graphics.Shader? = null
+
+        /** The same, flashing as mica does (GlazeLook.twinkle), for the mica masks. */
+        @Volatile
+        var micaShader: android.graphics.Shader? = null
+
+        /** [kit]'s glaze is lit pixel by pixel (not switched off for measuring). */
+        fun litGlaze(kit: TileKit) = kit.glaze != null && !PerfSwitches.isOff("litglaze")
+
+        /**
+         * Starts [kit]'s images while the menu shows, so a board's first frame is stamped from
+         * them rather than drawn tile by tile: Terrazzo's chips cost about 40 ms a tile that way,
+         * so a first board stalled 1.5 to 5 s (Pixel, 2026-11-26). Made for tiles a ninth of
+         * [screenWidth] across; a board wanting another size stamps these scaled until its own
+         * are made.
+         */
+        fun warm(kit: TileKit, screenWidth: Int) {
+            TileKits.chosen = kit
+            val want = (ceil(screenWidth / 9f / STEP) * STEP).toInt().coerceIn(STEP, MAX_WIDTH)
+            val lit = litGlaze(kit)
+            worker.execute {
+                // The wear images come first (made on their own thread at launch)
+                var waited = 0
+                while (!TileWear.ready && waited < 10_000) {
+                    Thread.sleep(20)
+                    waited += 20
+                }
+                val now = baked
+                val made = now != null && now.kit === kit && (kit.stone || now.lit == lit)
+                if (TileWear.ready && !made && kit === TileKits.current) bake(want, kit, lit)
+            }
+        }
+
         @Volatile
         private var wanted = 0
         @Volatile
         private var wantedKit: TileKit? = null
+        @Volatile
+        private var wantedLit = false
         private val worker = Executors.newSingleThreadExecutor { Thread(it, "tile-atlas").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
         /**
@@ -1139,12 +1210,15 @@ object TileRenderer {
             val kit = TileKits.current
             // Images of another set (just changed in Settings) are not shown while new ones are made
             if (now != null && now.kit !== kit) baked = null
-            // A stone set's images are made once, at their largest: they suit any size
-            val suits = now != null && now.kit === kit && (kit.stone || (want <= now.width && want >= now.width * 0.6f))
-            if (!suits && (wanted != want || wantedKit !== kit)) {
+            // A stone set's images are made once, at their largest: they suit any size. Masks or
+            // glare images, as the glaze is lit (the old ones are shown until the new are made)
+            val lit = litGlaze(kit)
+            val suits = now != null && now.kit === kit && (kit.stone || (now.lit == lit && want <= now.width && want >= now.width * 0.6f))
+            if (!suits && (wanted != want || wantedKit !== kit || wantedLit != lit)) {
                 wanted = want
                 wantedKit = kit
-                if (bakeInline) bake(want, kit) else worker.execute { if (wanted == want && wantedKit === kit) bake(want, kit) }
+                wantedLit = lit
+                if (bakeInline) bake(want, kit, lit) else worker.execute { if (wanted == want && wantedKit === kit && wantedLit == lit) bake(want, kit, lit) }
             }
             return baked
         }
@@ -1172,7 +1246,7 @@ object TileRenderer {
             )
         }
 
-        private fun bake(width: Int, kit: TileKit) {
+        private fun bake(width: Int, kit: TileKit, lit: Boolean) {
             if (kit.stone) {
                 bakeStone(kit)
                 return
@@ -1191,6 +1265,15 @@ object TileRenderer {
                 if (shared !== bitmap) bitmap.recycle()
                 shared.setHasMipMap(true)
                 return shared
+            }
+            // Alpha only: coloured, as it is stamped, by its paint's shader
+            fun mask(iw: Int, ih: Int, draw: DrawScope.() -> Unit): Bitmap {
+                val bitmap = Bitmap.createBitmap(iw, ih, Bitmap.Config.ARGB_8888)
+                CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(iw.toFloat(), ih.toFloat()), draw)
+                val alpha = bitmap.extractAlpha()
+                bitmap.recycle()
+                alpha.setHasMipMap(true)
+                return alpha
             }
             val bodyW = ceil(w + depthX).toInt() + 2 * pad
             val bodyH = ceil(h + depthY).toInt() + 2 * pad
@@ -1217,7 +1300,29 @@ object TileRenderer {
                     drawGlaze(this, look, face.topLeft, face.size, w, 0f, GlazePart.FIXED)
                 }
             }
-            val glares = Array(TileWear.LOOKS) { look ->
+            // The glare at full strength, faded per tile; or, for a lit glaze, where and how
+            // strongly the glaze reflects (the glare's shapes, without its hotspot, over a share of
+            // the whole face), its light worked out per pixel as it is stamped
+            val glaze = kit.glaze
+            val masks = if (lit && glaze != null) Array(TileWear.LOOKS) { look ->
+                mask(width, ih) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = glaze.base),
+                        topLeft = face.topLeft,
+                        size = face.size,
+                        cornerRadius = CornerRadius(w * 0.085f * 0.9f, w * 0.085f * 0.9f),
+                    )
+                    drawGlaze(this, look, face.topLeft, face.size, w, 0f, GlazePart.GLARE)
+                    if (glaze.twinkle <= 0f) drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit)
+                }
+            } else null
+            // Twinkling mica in a mask of its own, lit through glazeShaders' second
+            val micas = if (masks != null && glaze != null && glaze.twinkle > 0f && kit.terrazzo > 0f) Array(TileWear.LOOKS) { look ->
+                mask(width, ih) {
+                    drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit, micaSize = glaze.micaSize)
+                }
+            } else null
+            val glares = if (masks != null) emptyArray() else Array(TileWear.LOOKS) { look ->
                 image(width, ih) {
                     drawGlaze(this, look, face.topLeft, face.size, w, 1f, GlazePart.GLARE)
                     drawTerrazzo(this, look, face.topLeft, face.size, glints = 1f, flakes = false, kit = kit)
@@ -1231,7 +1336,7 @@ object TileRenderer {
             val wallBelow = wallMask(right = false, bodyW, bodyH, pad.toFloat(), w, h)
             // A set changed meanwhile: these images are of the old one
             if (kit !== TileKits.current) return
-            baked = Baked(width, kit, pad, bodies, art, terrazzos, surfaces, glares, wallRight, wallBelow)
+            baked = Baked(width, kit, pad, bodies, art, terrazzos, surfaces, glares, wallRight, wallBelow, masks = masks, micas = micas)
         }
 
         // Every face once: a Season or Flower of each kind, a dragon of each colour, and so on
@@ -1262,7 +1367,17 @@ object TileRenderer {
      * strongly (the atlas keeps them in the glare image, so they twinkle with the flames);
      * [flakes] false draws only those.
      */
-    private fun drawTerrazzo(scope: DrawScope, look: Int, topLeft: Offset, size: Size, glints: Float, flakes: Boolean = true, kit: TileKit = TileKits.current) {
+    private fun drawTerrazzo(
+        scope: DrawScope,
+        look: Int,
+        topLeft: Offset,
+        size: Size,
+        glints: Float,
+        flakes: Boolean = true,
+        kit: TileKit = TileKits.current,
+        // Mica flecks' size against their spot (a lit glaze's mica mask draws them bigger)
+        micaSize: Float = 1.2f,
+    ) {
         if (kit.woodGrain > 0f && flakes && !PerfSwitches.isOff("terrazzo")) drawWoodGrain(scope, look, topLeft, size, kit.woodGrain, kit.woodFigure)
         if (kit.mottle > 0f && flakes && !PerfSwitches.isOff("terrazzo")) drawMottle(scope, look, topLeft, size, kit)
         val strength = kit.terrazzo
@@ -1341,7 +1456,7 @@ object TileRenderer {
                 if (colour != null) {
                     if (flakes) drawCircle(colour, r, Offset(x, y))
                 } else if (glints > 0f) {
-                    drawCircle(Color(0xFFFFF8EA).copy(alpha = (0.8f * glints * strength).coerceAtMost(1f)), r * 1.2f, Offset(x, y))
+                    drawCircle(Color(0xFFFFF8EA).copy(alpha = (0.8f * glints * strength).coerceAtMost(1f)), r * micaSize, Offset(x, y))
                 }
             }
         }

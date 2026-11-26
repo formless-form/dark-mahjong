@@ -325,7 +325,41 @@ half4 main(float2 p) {
 
     private var flameShader: RuntimeShader? = null
     private var raisedShader: RuntimeShader? = null
+    private var glazeShader: RuntimeShader? = null
+    private var micaShader: RuntimeShader? = null
     private val previewAlbedos = HashMap<String, RuntimeShader>()
+
+    /**
+     * The light a glaze reflects at each flat table pixel, for a lit glaze's masks
+     * ([TileRenderer.TileAtlas.glazeShader]): [flameGlare]'s lamp and fire reflections worked out
+     * per pixel rather than per tile, plus the firelight's sheen; only the fire's part moves.
+     * White, as strong as its alpha; the tiles' light colours it after, as it did the glare.
+     */
+    fun glaze(width: Float, height: Float, flame: FlameLight, look: GlazeLook): RuntimeShader {
+        val s = glazeShader ?: RuntimeShader(GLAZE_AGSL).also { glazeShader = it }
+        setGlazeUniforms(s, width, height, flame, look)
+        s.setFloatUniform("twinkle", 0f)
+        return s
+    }
+
+    /**
+     * [glaze]'s light for mica flecks, each glinting as the flickering flame swings to the angle
+     * it faces (dim by the lamp alone). Its own shader, as [glaze]'s is used in the same frame.
+     */
+    fun mica(width: Float, height: Float, flame: FlameLight, look: GlazeLook): RuntimeShader {
+        val s = micaShader ?: RuntimeShader(GLAZE_AGSL).also { micaShader = it }
+        setGlazeUniforms(s, width, height, flame, look)
+        s.setFloatUniform("twinkle", look.twinkle)
+        return s
+    }
+
+    private fun setGlazeUniforms(s: RuntimeShader, width: Float, height: Float, flame: FlameLight, look: GlazeLook) {
+        s.setFloatUniform("res", width, height)
+        s.setFloatUniform("flame", flame.u, flame.v, flame.power, flame.reach)
+        s.setFloatUniform("flameSpread", flame.spread)
+        s.setFloatUniform("lampLevel", flame.lamp)
+        s.setFloatUniform("look", look.broad, look.fireSheen)
+    }
 
     private fun albedoAgsl(surface: TableSurface) = if (surface == TableSurface.ELM_WOOD) ELM_ALBEDO_AGSL else ALBEDO_AGSL
 
@@ -540,7 +574,14 @@ half4 main(float2 p) {
         s.setFloatUniform("neutralLight", TileKits.current.neutralLight)
         flame.setUniforms(s)
         setShadowUniforms(s, shadowMap, fireShadows, fresh)
+        setGlazeLift(s)
         return ShaderBrush(s)
+    }
+
+    // A lit glaze's reflections raise the tiles' light where they fall (TileKit.glaze)
+    private fun setGlazeLift(s: RuntimeShader) {
+        val look = TileKits.current.glaze?.takeIf { TileRenderer.TileAtlas.litGlaze(TileKits.current) }
+        s.setFloatUniform("glazeLift", if (look == null) 0f else look.lift * look.fireSheen)
     }
 
     /**
@@ -554,6 +595,7 @@ half4 main(float2 p) {
         s.setFloatUniform("neutralLight", TileKits.current.neutralLight)
         flame.setUniforms(s)
         setShadowUniforms(s, null, fireShadows = false, cull = false)
+        setGlazeLift(s)
         return ShaderBrush(s)
     }
 
@@ -877,13 +919,21 @@ float fireShadow(float2 q, float h0) {
         float i = first + float(k);
         if (i > last || occluded >= 1.0) break;
         float s = stride * (i + jitter) + start;
-        // Less a little, so a tile's own softened edge never shades it
-        float above = boardHeight(q + dir * s) - (h0 + s * rise) - 0.35 * shade.z;
-        float soft = 0.8 * shade.z + 0.12 * s;
+        // Less a little, so a tile's own softened edge never shades it. Small enough, with the
+        // softening, that a step of one layer casts a full shadow too, as two and more do (a
+        // third of a layer and four fifths left one layer's shadows faint and short: Gareth,
+        // 2026-11-26, "doesn't cast moving shadows from the lowest layer")
+        float above = boardHeight(q + dir * s) - (h0 + s * rise) - 0.15 * shade.z;
+        float soft = 0.5 * shade.z + 0.12 * s;
         occluded = max(occluded, clamp(above / soft, 0.0, 1.0));
     }
     return 1.0 - occluded;
 }
+"""
+
+// A lit glaze's mica flecks' spot hash (GLAZE_AGSL)
+private const val GLAZE_SHAPES_AGSL = """
+float glazeHash(float2 c) { return fract(sin(dot(c, float2(127.1, 311.7))) * 43758.5453); }
 """
 
 private const val FLAME_TILE_AGSL = """
@@ -892,6 +942,8 @@ uniform float2 res;
 // stay whiter by the fire
 uniform float neutralLight;
 $FLAME_AGSL
+// A lit glaze's firelight sheen, raising the tiles' light where it falls (GlazeLook.lift); 0 for none
+uniform float glazeLift;
 // A stone set's pictures were lit by one lamp from this direction (up the table, a little right),
 // this share of its light falling whichever way the stone faced
 const float3 MADE_BY = float3(0.3505, 0.7011, 0.6210);
@@ -925,14 +977,57 @@ half4 main(float2 p) {
             fireTurn = clamp(turned(n, normalize(float3(flame.xy - q, flameHeight)), TILE_FIRE_EVEN) / made, 0.3, 3.0);
         }
     }
+    // A lit glaze gives the firelight back as a sheen: more light where it falls, so a pale face
+    // shines past its lit colour, up to its own, flickering with the flames (its masks add the same
+    // to the pictures). Only the fire's: the lamp's light holds still (Gareth, 2026-11-26)
+    float3 lift = glazeLift * flameLight(q) * fire;
     // Fire shadow dims the lamp too, so shadows read deeper
-    float3 c = (lampLevel * lamp * (1.0 - 0.5 * (1.0 - fire)) * LAMP_ON_TILES + flameLight(q) * fire * fireTurn)
+    float3 c = (lampLevel * lamp * (1.0 - 0.5 * (1.0 - fire)) * LAMP_ON_TILES + flameLight(q) * fire * fireTurn + lift)
         * 0.81;
     c = mix(c, float3(dot(c, float3(0.2126, 0.7152, 0.0722))), neutralLight);
     return half4(half3(keepHue(c)), 1.0);
 }
 """
 
+
+// A lit glaze's light (TableSurfaceRenderer.glaze), in flat table pixels: white, its alpha the
+// strength, stamped through each tile's glaze mask
+private const val GLAZE_AGSL = """
+uniform float2 res;
+uniform float4 flame;       // u, v, power, reach (FlameLight)
+uniform float flameSpread;
+uniform float lampLevel;
+uniform float2 look;        // GlazeLook: broad, fireSheen
+uniform float twinkle;      // mica: how brightly it glints (0: not mica)
+const float2 LAMP_MIRROR = float2($LAMP_MIRROR_U, $LAMP_MIRROR_V);
+$GLAZE_SHAPES_AGSL
+half4 main(float2 p) {
+    float2 q = float2((p.x - 0.5 * res.x) / res.y, (0.5 * res.y - p.y) / res.y);
+    float stretch = max(1.0, res.x / res.y);
+    float depth = 1.0 + $LAMP_DEPTH * (stretch - 1.0);
+    // flameGlare's reflections, here per pixel: the lamp's, steady, as the old glare's...
+    float2 lm = float2((q.x - LAMP_MIRROR.x * stretch) / stretch, (q.y - LAMP_MIRROR.y) / depth);
+    float2 m = lm * float2(3.0, 1.6);
+    float steady = look.x * lampLevel * exp(-dot(m, m) * 3.5);
+    // ...and the flame's, plus its sheen as strongly as it falls here (the shaders' flameLight):
+    // all that moves is the fire's
+    float2 f = float2((q.x - flame.x) * 3.4 / flameSpread, (q.y - flame.y + 0.05) * 2.2);
+    float2 d = (q - flame.xy) / float2(flameSpread, 1.0);
+    float fire = look.x * 0.7 * flame.z * exp(-dot(f, f) * 4.0) + look.y * flame.z / (1.0 + dot(d, d) / flame.w);
+    float a = steady + fire;
+    // Mica: each fleck (a few pixels' spot) faces its own way, so it glints only as the flicker
+    // swings the flame to that angle, and is dim otherwise: glints follow the fire, never a clock,
+    // so they read as catching the light rather than sparkling (Gareth, 2026-11-26)
+    if (twinkle > 0.0) {
+        float2 spot = floor(p / 3.0);
+        float2 faces = float2(glazeHash(spot), glazeHash(spot + float2(17.0, 5.0))) * 2.0 - 1.0;
+        float angle = dot(faces, flame.xy) * 90.0 + flame.z * 3.0 * faces.x + 6.2832 * glazeHash(spot + float2(3.0, 11.0));
+        float glint = pow(0.5 + 0.5 * cos(angle), 40.0);
+        a = 0.3 * steady + fire * (0.3 + twinkle * glint);
+    }
+    return half4(clamp(a, 0.0, 1.0));
+}
+"""
 
 /**
  * Elm wood (Gareth, 2026-11-15): honey-brown elm boards running up the table, the grain looping

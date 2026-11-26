@@ -554,6 +554,15 @@ private fun BoardContent(
                 relief = tableRelief,
             )
             TileRenderer.TileAtlas.screenScale = zoom * TableCamera.nearEdgeScale()
+            // A lit glaze's light this frame, the same for every tile (TileKit.glaze)
+            val glazeLook = TileKits.current.glaze
+            val lit = glazeLook != null && TileRenderer.TileAtlas.litGlaze(TileKits.current)
+            TileRenderer.TileAtlas.glazeShader = if (lit) TableSurfaceRenderer.glaze(canvasW, canvasH, flame, glazeLook!!) else null
+            TileRenderer.TileAtlas.micaShader = if (lit && glazeLook!!.twinkle > 0f) {
+                TableSurfaceRenderer.mica(canvasW, canvasH, flame, glazeLook)
+            } else {
+                null
+            }
 
             val sortedTiles = visibleTiles
 

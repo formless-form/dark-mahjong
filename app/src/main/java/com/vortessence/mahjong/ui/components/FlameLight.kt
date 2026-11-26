@@ -109,7 +109,7 @@ class FlameLight(
                 steadyU = atU,
                 steadyV = atV,
                 steadyPower = strength * spread,
-                flameHeight = 0.075f * (1f + 0.12f * lick + 0.08f * noise(t * 9.1f, 233f) + 0.15f * flare),
+                flameHeight = 0.11f * (1f + 0.2f * lick + 0.1f * noise(t * 9.1f, 233f) + 0.15f * flare),
                 spread = spread,
             )
         }

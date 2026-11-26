@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.ui.components.SettingsPreviews
+import com.vortessence.mahjong.ui.components.TileKits
+import com.vortessence.mahjong.ui.components.TileRenderer
 
 @Composable
 fun MahjongApp(viewModel: MahjongViewModel, updates: AppUpdates, tips: Tips? = null) {
@@ -67,9 +69,15 @@ fun MahjongApp(viewModel: MahjongViewModel, updates: AppUpdates, tips: Tips? = n
     LaunchedEffect(settings.tileSet) {
         if (settings.tileSet == TileSet.IMPERIAL && ImperialImages.available) ImperialImages.loadSoon()
     }
-    // Settings' tile samples and swatches, made ahead shortly after launch
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
+    // The set's tile images, made while the menu shows, so the first board needn't wait for them
+    LaunchedEffect(settings.tileSet) {
+        with(density) {
+            TileRenderer.TileAtlas.warm(TileKits.of(settings.tileSet), minOf(configuration.screenWidthDp, configuration.screenHeightDp).dp.roundToPx())
+        }
+    }
+    // Settings' tile samples and swatches, made ahead shortly after launch
     LaunchedEffect(Unit) {
         with(density) {
             val width = maxOf(configuration.screenWidthDp, configuration.screenHeightDp).dp.roundToPx()

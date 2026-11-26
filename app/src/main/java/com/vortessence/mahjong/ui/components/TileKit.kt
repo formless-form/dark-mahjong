@@ -90,6 +90,33 @@ data class TileKit(
     // Drawn from shipped images (ImperialImages): a body per look, each engraving over it; no wear,
     // glaze or glare. The colours only show before the images load
     val stone: Boolean = false,
+    // Its glaze lit pixel by pixel (GlazeLook); null: its glare image, faded tile by tile. Set per
+    // set, never by default, as the sets are copies of one another
+    val glaze: GlazeLook? = null,
+)
+
+/**
+ * A glaze lit pixel by pixel: each look's glaze mask (TileRenderer.TileAtlas) stamped through
+ * TableSurfaceRenderer.glaze, so reflections vary across the faces as each point sits to the lamp
+ * and the fire, rather than one glare image faded per tile. All that moves is the fire's: the
+ * lamp's part holds still, as the old glare did (Gareth, 2026-11-26).
+ *
+ * [base]: the mask's share over the whole face, so the fire's sheen shows anywhere on it; [broad]:
+ * the old per-tile glare's lamp and fire reflections; [fireSheen]: the firelight's sheen, as
+ * strongly as it falls; [lift]: how far that sheen also raises the tiles' light, so a pale face can
+ * shine past its lit colour (a mask stamped under the light can't).
+ */
+data class GlazeLook(
+    val base: Float,
+    val broad: Float,
+    val fireSheen: Float,
+    val lift: Float = 0f,
+    // Mica: how brightly its flecks flash in the firelight (0: none, they stay in the glaze mask),
+    // and their size in its own mask against the picture's
+    val twinkle: Float = 0f,
+    val micaSize: Float = 1.2f,
+    // Stamped before the pictures, so raised white pictures and colour bars stay readable
+    val underArt: Boolean = false,
 )
 
 /** How a colour bar's colours are kept apart. */
@@ -129,6 +156,7 @@ object TileKits {
         raised = false,
         cutShadow = Color(0x5A3A2A18),
         cutLight = Color(0x99FFFDF6),
+        glaze = GlazeLook(base = 0.6f, broad = 0.6f, fireSheen = 0.4f, lift = 0.6f),
     )
 
     /**
@@ -163,6 +191,7 @@ object TileKits {
         barOutlineWidth = 0.12f,
         barSplit = BarSplit.LINE,
         barGap = 0.22f,
+        glaze = GlazeLook(base = 0.25f, broad = 0.8f, fireSheen = 0.6f, twinkle = 3f, micaSize = 1.8f, underArt = true),
     )
 
     /**
@@ -200,6 +229,7 @@ object TileKits {
         mottle = 1f,
         // Deep clouds, pale clouds, veins and flecks
         mottleTones = listOf(Color(0xFF103D22), Color(0xFF5DAE72), Color(0xFFCDEBD3)),
+        glaze = null,
     )
 
     /**
@@ -219,6 +249,7 @@ object TileKits {
         woodFigure = 0.6f,
         toneVariation = 0.8f,
         wear = 0.5f,
+        glaze = null,
     )
 
     /**
@@ -242,6 +273,7 @@ object TileKits {
         wear = 0f,
         toneVariation = 0f,
         stone = true,
+        glaze = null,
     )
 
     /** Settings' choice, kept up to date by MahjongBoard. */
